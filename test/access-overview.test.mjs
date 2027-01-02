@@ -63,7 +63,7 @@ test('an administrator: every conversation and asset with its real name and owne
     assert.ok(has(o.links, 'conversation:cuisine', 'folder:recettes', 'attached'));
     assert.ok(has(o.links, 'conversation:maison', `box:${BOX}`, 'attached'), 'its box');
     assert.ok(has(o.links, 'conversation:cuisine', 'machine:atelier', 'attached'), 'its machine');
-    /* What Léa reaches, and why: from the one component's effectiveAccess. */
+    /* What Lea reaches, and why: from the one component's effectiveAccess. */
     const lea = o.reach[`person:${LEA}`];
     const why = (asset) => lea.find((x) => x.asset === asset);
     assert.deepEqual(why('conversation:devoirs-lea').why.map((w) => w.kind), ['owner']);

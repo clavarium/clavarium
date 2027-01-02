@@ -1,4 +1,4 @@
-/* THE USB AUTHORIZATION WINDOW (27-12, the owner's rule « after an authorization, never ask again »): one tap, for a time
+/* THE USB AUTHORIZATION WINDOW (27-12, the owner's rule "after an authorization, never ask again"): one tap, for a time
  * the person chooses (15 min by default, 1 h, or until stopped -- an administrator's), during which what the AI asks of the
  * box's cable is served with no card: its journal, its restart, its Wi-Fi, its writing, its talk.
  *

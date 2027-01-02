@@ -1,5 +1,5 @@
 /* NUMBERS SAID IN WORDS (05-11): the box's voice read digits in the middle of a French sentence badly
- * (« 22 h 34 », « 12,02 € » came out unintelligible). Before a French text is spoken, its times, amounts,
+ * ("22 h 34", "12,02 €" came out unintelligible). Before a French text is spoken, its times, amounts,
  * decimals, percentages, versions and whole numbers are written in words. Only French: other languages
  * are left as they are. */
 
@@ -35,7 +35,7 @@ export function numberFr(n) {
     if (n) parts.push(below1000(n));
     return parts.join(' ');
 }
-/* Digits after a decimal comma, said as a number unless it starts with zeros (« zéro deux »). */
+/* Digits after a decimal comma, said as a number unless it starts with zeros ("zero deux"). */
 const fraction = (d) => (/^0/.test(d) ? [...d].map((c) => UNITS[c]).join(' ') : numberFr(Number(d)));
 const whole = (s) => numberFr(Number(String(s).replace(/[\s  .]/g, '')));
 
@@ -53,7 +53,7 @@ export function spokenFr(text) {
     t = t.replace(/\b(\d+)(?:,(\d+))?\s?%/g, (_, i, d) => `${numberFr(i)}${d ? ` virgule ${fraction(d)}` : ''} pour cent`);
     /* Decimals: 12,02 */
     t = t.replace(/\b(\d+),(\d+)\b/g, (_, i, d) => `${numberFr(i)} virgule ${fraction(d)}`);
-    /* Whole numbers with a non-breaking or thin space between thousands (21 876); a plain space is left alone (« 99 100 » may be two numbers). */
+    /* Whole numbers with a non-breaking or thin space between thousands (21 876); a plain space is left alone ("99 100" may be two numbers). */
     t = t.replace(/\b\d{1,3}(?:[  ]\d{3})+\b/g, (s) => whole(s));
     t = t.replace(/\b\d+\b/g, (s) => numberFr(s));
     return t.replace(/\s{2,}/g, ' ');

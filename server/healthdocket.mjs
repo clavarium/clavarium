@@ -29,7 +29,7 @@ import { ALERTS, WORK_FULL_MB } from './health.mjs';
 /* TWO LEVELS (19-12, the owner): its AI's levels, lower than its person's (health.mjs ALERTS). */
 export const DISK_LEVELS = ALERTS.disk.ai;
 /* Its kept work folder, read on this server (#509): almost full, then full -- a write in it then fails in the machine
-   with « Input/output error », which its agent cannot tell from a broken folder. (Full, its docket, in that folder,
+   with "Input/output error", which its agent cannot tell from a broken folder. (Full, its docket, in that folder,
    may not be writable: tried again at each look, and its owner is told by its health either way.) */
 export const WORK_LEVELS = ALERTS.work.ai;
 export const MEMORY_LEVELS = ALERTS.memory.ai;

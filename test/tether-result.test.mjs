@@ -95,7 +95,7 @@ test('a mail sent: its "Done" line carries the mail to open', () => {
     assert.equal(sentRe('mail.send', 'mail:box/a b'), null);
 });
 
-/* THE LINE SAYS THE RIGHT VERB (27-12): a journal or a talk waiting in the browser is not « flash ». */
+/* THE LINE SAYS THE RIGHT VERB (27-12): a journal or a talk waiting in the browser is not "flash". */
 test('the thread line of a browser job names its verb: journal, talk, flash', () => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-tjob-'));
     try {

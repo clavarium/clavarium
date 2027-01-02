@@ -1,5 +1,5 @@
 /* WHO CAN REACH IT, AND WHY, folded (19-12, the owner on an asset's panel): information, not a setting -- behind a
-   discreet « Why? » that opens it, the levels' line with it; and that line in the page's language, never English on a
+   discreet "Why?" that opens it, the levels' line with it; and that line in the page's language, never English on a
    French page. Read from the page's own code, as access-ui-505 does. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,5 +33,5 @@ test('the levels\' line goes in the same fold, under who can reach it', () => {
     assert.match(block, /function accessBlock\(type, name, \{ more \} = \{\}\)/);
     assert.match(block, /if \(more\) why\.append\(el\('p', 'hint access-who-levels', more\)\)/);
     assert.match(app, /accessBlock\('box', t\.config\.box, \{ more: levelsWhat \}\)/);
-    assert.match(app, /accessBlock\('access', t\.id, \{ more: t\.kind === 'mcp' \? '' : levelsWhat \}\)/);
+    assert.match(app, /accessBlock\('access', t\.id, \{ more: t\.kind === 'mcp' \|\| t\.kind === 'files' \? '' : levelsWhat \}\)/);
 });

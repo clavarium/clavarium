@@ -3,15 +3,15 @@
  *
  *   - A timer has a short name, a duration, an ABSOLUTE END TIME (never a count that a restart would lose), a state
  *     (running, ringing, stopped, done) and may carry a label of a step (`step`: the recipe's planning, phase 2).
- *   - It RINGS BY ITSELF at the hour, without waking the AI: a calm line in the thread (« Les pâtes : prêt. ») and a
+ *   - It RINGS BY ITSELF at the hour, without waking the AI: a calm line in the thread ("Les pates : pret.") and a
  *     ring and a spoken sentence on the voice boxes of the conversation (`ring`, injected: main.mjs gives boxes.mjs'
  *     alert and speech). A box that refuses (in a conversation, offline) is tried again at a bounded gap, a bounded
  *     number of times, and the thread says so -- never an endless loop (RING_TRIES).
  *   - A server that was down at the hour rings at its first tick: what is overdue rings at once.
- *   - A stopwatch counts up and keeps its laps (« top »).
+ *   - A stopwatch counts up and keeps its laps ("top").
  *   - Its clock is injected (`now`), the tick is called by hand in tests: nothing here sleeps.
- *   - What it says to the AI is plain words in the person's language, durations spoken (« douze minutes et trente
- *     secondes », never « 750 s »).
+ *   - What it says to the AI is plain words in the person's language, durations spoken ("douze minutes et trente
+ *     secondes", never "750 s").
  */
 import { JsonFile } from './store.mjs';
 import { Refusal } from './conversations.mjs';
@@ -26,7 +26,7 @@ export const RING_TRIES = 5;
 export const RING_GAP_MS = 20_000;
 /* A ring nobody answers stops by itself after this. */
 export const RING_MAX_MS = 10 * 60_000;
-/* What ended (silenced, stopped) is kept this long, for « which one rang? », then forgotten. */
+/* What ended (silenced, stopped) is kept this long, for "which one rang?", then forgotten. */
 export const KEEP_MS = 10 * 60_000;
 /* The page reads again this often (its count runs by itself from the end time). */
 export const POLL_MS = 15_000;
@@ -36,7 +36,7 @@ export const LANGS = Object.freeze(['fr', 'en']);
 /* ---- words ---- */
 const FR_UNITS = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize'];
 const FR_TENS = ['', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante'];
-/* 0 to 99, for a feminine noun (heure, minute, seconde: « une », « vingt et une »). */
+/* 0 to 99, for a feminine noun (heure, minute, seconde: "une", "vingt et une"). */
 function frWords(n, feminine = true) {
     const one = feminine ? 'une' : 'un';
     if (n < 17) return n === 1 ? one : FR_UNITS[n];
@@ -55,7 +55,7 @@ function enWords(n) {
 }
 export const langOf = (lang) => (String(lang ?? '').slice(0, 2).toLowerCase() === 'fr' ? 'fr' : 'en');
 
-/* A duration as it is said: « douze minutes et trente secondes », « une heure », « two minutes and five seconds ». */
+/* A duration as it is said: "douze minutes et trente secondes", "une heure", "two minutes and five seconds". */
 export function spoken(seconds, lang = 'en') {
     const total = Math.max(0, Math.ceil(Number(seconds) || 0));
     const l = langOf(lang);

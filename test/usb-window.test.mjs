@@ -1,6 +1,6 @@
-/* THE USB AUTHORIZATION WINDOW (27-12): the owner's rule « after an authorization, never ask again », kept to a time.
+/* THE USB AUTHORIZATION WINDOW (27-12): the owner's rule "after an authorization, never ask again", kept to a time.
    Security first: outside a window (never opened, ended, stopped) the AI's call for the cable waits on its card as before;
-   a member who does not own the conversation cannot say yes, window or not; « until stopped » is an administrator's. */
+   a member who does not own the conversation cannot say yes, window or not; "until stopped" is an administrator's. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';

@@ -142,7 +142,7 @@ test('a proposal waits for a person: nothing is applied by asking; the AI cannot
     }
     assert.ok(h.tethers.waiting(q.id), 'still waiting');
     assert.deepEqual(h.done, []);
-    /* « Always » is never an answer to a proposal. */
+    /* "Always" is never an answer to a proposal. */
     assert.equal((await h.call(OWNER, 'POST', '/api/tether/decide', { id: q.id, decision: 'always' })).status, 400);
     const r = await h.call(KID, 'POST', '/api/tether/decide', { id: q.id, decision: 'yes' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -312,7 +312,7 @@ test(`its work folder almost full: no card from the server (its AI is told); alm
     assert.equal(h.proposals.workShort('den', { sizeMb: 3000, availableMb: 90 }), true, `97 % but under ${LIMITS.workLastFreeMb} MB free: the room threshold`);
     await tick();
     assert.equal(h.waiting().length, 1);
-    /* An AI proposal (not the server's) has no « from ». */
+    /* An AI proposal (not the server's) has no "from". */
     assert.equal(proposalView({ id: 'x', card: { item: 'machine', values: { memory: 2048 }, fields: [] }, why: 'short' }).from, undefined);
 });
 

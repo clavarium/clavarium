@@ -4,9 +4,9 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
-/* WHO CAN REACH IT, AND WHY, folded (19-12, the owner on an asset's panel, a French page): « Personnes ayant accès »
-   shows its settings; who can reach it and why, and what a level is, wait behind a discreet « Pourquoi ? » -- and
-   that line is French, never « A level is: ... » on a French page. An access of Tether (a calendar here, answering
+/* WHO CAN REACH IT, AND WHY, folded (19-12, the owner on an asset's panel, a French page): "Personnes ayant acces"
+   shows its settings; who can reach it and why, and what a level is, wait behind a discreet "Pourquoi ?" -- and
+   that line is French, never "A level is: ..." on a French page. An access of Tether (a calendar here, answering
    nothing). With CLAVARIUM_SHOTS, pictures on a computer, a tablet and a phone, light and dark, folded and open. */
 const SHOTS = process.env.CLAVARIUM_SHOTS;
 const TAG = process.env.CLAVARIUM_SHOTS_TAG ?? 'run';

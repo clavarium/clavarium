@@ -1,7 +1,7 @@
 /* A VOICE BOX OVER ITS USB CABLE (#673, 19-12): its Wi-Fi networks seen and changed from this page when the box is
  * plugged into this computer or Android device -- the box offline, or a new one just programmed. Improv Wi-Fi over
- * serial (Tether's improv.js, handed in: `improv`), with the box's own commands (gambeli PROTOCOL.md « Over the USB
- * cable »): 0xC0 where to pair, 0xC1 add for later, 0xC2 its networks, 0xC3 forget, 0xC4 who it is, 0xC5 its log, 0xC6
+ * serial (Tether's improv.js, handed in: `improv`), with the box's own commands (gambeli PROTOCOL.md "Over the USB
+ * cable"): 0xC0 where to pair, 0xC1 add for later, 0xC2 its networks, 0xC3 forget, 0xC4 who it is, 0xC5 its log, 0xC6
  * restart it; 2 its state, 4 the networks it hears, 1 join one. No password ever comes back over it.
  *
  * And what the page says of a list: the network a ninth one replaces (as the box chooses it), a row's state word.
@@ -11,7 +11,7 @@ export const KNOWN_MAX = 8;
 const C = Object.freeze({ JOIN: 1, STATE: 2, SCAN: 4, APP: 0xc0, ADD: 0xc1, LIST: 0xc2, FORGET: 0xc3, WHO: 0xc4, JOURNAL: 0xc5, RESTART: 0xc6 });
 export const CABLE = C;
 
-/* The one a ninth network drops (PROTOCOL.md « Adding »): none when known already or room is left; else the oldest
+/* The one a ninth network drops (PROTOCOL.md "Adding"): none when known already or room is left; else the oldest
    `works` or `refused` one not in use; only when all the others are `untried`, the oldest `untried`. The list runs
    from the newest to the oldest. */
 export function wifiReplaced(known, current, ssid) {
@@ -144,7 +144,7 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
 }
 
 /* A port opened, put on the link: if the link cannot be made (the streams are locked, the helper does not load), the port is
-   closed again before the error goes on -- never left open for the next try to meet (« already open »). */
+   closed again before the error goes on -- never left open for the next try to meet ("already open"). */
 export async function linkPort(port, loadImprov, opts) {
     try { return { port, link: cableLink(port, await loadImprov(), opts) }; }
     catch (error) { await closePort(port); throw error; }

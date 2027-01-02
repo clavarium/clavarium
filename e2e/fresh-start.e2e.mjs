@@ -1,5 +1,5 @@
-/* ITS FRESH START (18-12, server/freshstart.mjs): in its Machine chapter, under « When its tool starts », whether its AI
-   is suggested a fresh start once a week (on by default), and « Start fresh now », asked first. Done: its tool starts
+/* ITS FRESH START (18-12, server/freshstart.mjs): in its Machine chapter, under "When its tool starts", whether its AI
+   is suggested a fresh start once a week (on by default), and "Start fresh now", asked first. Done: its tool starts
    again in a new session (its last one not taken up), said. A picture on a computer, a tablet and a phone, light and
    dark, when CLAVARIUM_FRESH_SHOTS names a folder. */
 import { test } from 'node:test';

@@ -1,7 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { bench, SKIP } from './bench.mjs';
+
+const INSTALLS_AT_ONCE = 6;
+/* The number of `npm install -g --offline` running now, read from /proc (the stand-in host starts each with --prefix). */
+function installsNow() {
+    let n = 0;
+    for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+        try { const c = readFileSync(`/proc/${pid}/cmdline`, 'latin1').split('\0'); if (c.includes('install') && c.includes('-g') && c.includes('--offline') && c.includes('--prefix')) n += 1; } catch { /* gone */ }
+    }
+    return n;
+}
+function installsWatch() {
+    let peak = 0; const timer = setInterval(() => { peak = Math.max(peak, installsNow()); }, 50);
+    return { stop: async () => { clearInterval(timer); return peak; } };
+}
 
 test('Access: people, conversations, assets by owner; a touched one lights its links with their reasons, the rest faded; its detail the shared one, where access is set; a setup exported and a file shown before import', { skip: SKIP }, async (t) => {
     const b = await bench(t);
@@ -28,7 +42,7 @@ test('Access: people, conversations, assets by owner; a touched one lights its l
     assert.match(await row('git:site-a').locator('.ab-why').innerText(), /Write/i);
     assert.match(await row('folder:brand').locator('.ab-why').innerText(), /Read/i);
     assert.equal((await row('secret:DEPLOY_A').getAttribute('class')).includes('ab-lit'), true);
-    /* « Only the linked » (#508): on by itself on a computer -- the rest put away, said how many; off: the rest faded. */
+    /* "Only the linked" (#508): on by itself on a computer -- the rest put away, said how many; off: the rest faded. */
     assert.equal(await page.locator('#ab-only').getAttribute('aria-pressed'), 'true');
     assert.equal(await row('conversation:client-b').count() + await row('git:site-b').count(), 0);
     assert.equal(await page.locator('#ab-only-n').innerText(), '2 hidden');
@@ -85,7 +99,11 @@ test('Access: people, conversations, assets by owner; a touched one lights its l
 test('Access with many things (#508): the page stays, each column scrolls on its own, its heads kept; touched, a column brings its linked one; one out of sight said at the edge, its line ending there', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
+    /* The machines are stand-ins, but the tools are installed in each for real (npm, native builds): 24 at once
+       took the 8 GB computer down. At most INSTALLS_AT_ONCE at a time, counted from the processes themselves. */
+    const watch = installsWatch();
     for (let i = 1; i <= 24; i += 1) await me.api('/api/conversations', { name: `c${String(i).padStart(2, '0')}`, tool: 'shell' });
+    await me.until('every machine is ready', async () => (await me.api('/api/conversations')).body.every((c) => c.phase === 'ready'), 300_000);
     for (let i = 1; i <= 36; i += 1) await me.api('/api/resources', { name: `f${String(i).padStart(2, '0')}` });
     /* c24 (last of its column) uses f01 (first) and f36 (last). */
     await me.api('/api/conversations/c24/resources', { resource: 'f01', access: 'read' });
@@ -136,5 +154,8 @@ test('Access with many things (#508): the page stays, each column scrolls on its
     /* Escape: everything, nothing touched. */
     await page.keyboard.press('Escape');
     await me.until('let go', async () => (await page.locator('#ab-wires path').count()) === 0 && (await page.locator('#ab-only').isHidden()));
+    const peak = await watch.stop();
+    assert.ok(peak >= 1, 'the installs were seen');
+    assert.ok(peak <= INSTALLS_AT_ONCE, `at most ${INSTALLS_AT_ONCE} installs at once (saw ${peak})`);
     assert.deepEqual(me.errors, []);
 });

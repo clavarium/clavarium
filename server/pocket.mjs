@@ -3,7 +3,7 @@
  * (docs/CREDITS). Runs on this server, nothing sent anywhere: the program is fetched once from Kyutai's
  * releases (its sha256 checked), its French model once from Hugging Face, then it serves on loopback.
  *
- * Said "posée" (01-11: « elle parle un peu vite et marque peu les espaces »): each clause made on its own,
+ * Said "posee" (01-11: "elle parle un peu vite et marque peu les espaces"): each clause made on its own,
  * slowed by a tenth at the same pitch (ffmpeg atempo), with a silence after it -- longer after a sentence.
  * Out: PCM 16 kHz, 16-bit, mono. */
 import { existsSync, mkdirSync, createWriteStream, rmSync, readFileSync, renameSync } from 'node:fs';

@@ -2,7 +2,7 @@
  * of kind ssh), shown in its asset panel. ONE shell per machine, kept by Tether's keeper in this server: the person
  * streams it from the page, the conversations given the machine reach the same shell through terminal.open / read /
  * type (Tether's console.mjs says who sees and types what: the person's key always wins, password prompts hide the
- * input from the AI, « hide from the AI », destructive lines always asked).
+ * input from the AI, "hide from the AI", destructive lines always asked).
  *
  *   WebSocket /api/tether/console?target=ID[&cols=N&rows=N]
  *     browser -> server   binary frame   keystrokes (the person's own: never read here, never kept)

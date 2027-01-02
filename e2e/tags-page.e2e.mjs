@@ -7,7 +7,7 @@ import { bench, SKIP } from './bench.mjs';
 
 /* THE TAGS ON THE PAGE (26-12, lot 3 of the optional sorting, Binder card 767; the operator chose variant A): the sorting is
    OFF unless it is turned on -- then the conversation is a plain one: no row, no button, no label on a message. Turned on
-   (a quiet item of the « ⋯ » menu, or the AI's `parley tags on`): a row « Étiquettes · Tout · a · b… », a tap on one or
+   (a quiet item of the "⋯" menu, or the AI's `parley tags on`): a row "Etiquettes · Tout · a · b…", a tap on one or
    several keeps only the messages that carry any of them, each message wears its tags as small pills, the owner corrects the
    tags of a message of the person with one touch (take one off, add one, a new one), what is written under a filter carries
    its tag. The AI places the tags; nothing is closed, nothing has a mission.
@@ -81,7 +81,7 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         assert.equal(await page.locator('.topic-btn, .topic-add, .tag-marks, .tag-edit, .parley-topic-tag').count(), 0, 'no button, no mark, no label');
         assert.doesNotMatch(await page.evaluate(() => document.getElementById('room').innerText), /Sujet|Étiquette|Mission|Fermer|Rouvrir/);
         await shot(me, `et-${device}-desactive`);
-        /* The quiet gesture: an item of the « ⋯ » menu, off. */
+        /* The quiet gesture: an item of the "⋯" menu, off. */
         await page.locator('#views-more').click();
         const item = page.locator('#tags-toggle');
         assert.equal(await item.isVisible(), true);
@@ -216,7 +216,7 @@ for (const device of ['desktop', 'phone']) {
         /* Not on a message of the AI, not on one he wrote under a tag himself. */
         assert.equal(await page.locator('#simple-thread .parley-said', { hasText: 'boîtier répond' }).locator('.tag-edit').count(), 0);
         assert.equal(await page.locator('#simple-thread .parley-said', { hasText: 'Je pars en mai' }).locator('.tag-edit').count(), 0);
-        /* The « + » of a message with no tag shows only when touched. */
+        /* The "+" of a message with no tag shows only when touched. */
         const free = page.locator('#simple-thread .parley-said', { hasText: 'Merci beaucoup' });
         assert.equal(await free.locator('.tag-edit').isVisible(), false, 'quiet until touched');
         await free.locator('p, .parley-text').first().click();
@@ -259,7 +259,7 @@ for (const device of ['desktop', 'phone']) {
         const chips = page.locator('#topic-chips');
         await me.until('the row', async () => chips.isVisible().catch(() => false));
         const send = async (text) => { await page.locator('#simple-thread .parley-box').fill(text); await page.locator('#simple-thread .parley-form').evaluate((f) => f.requestSubmit()); };
-        /* The first thing written answers the open question (the vélo card): it keeps the card's tag. */
+        /* The first thing written answers the open question (the velo card): it keeps the card's tag. */
         await send('Lundi');
         await me.until('written', async () => personLast(bridge).text === 'Lundi');
         assert.equal(personLast(bridge).topic, 'vélo', 'an answer to a tagged card keeps its tag');

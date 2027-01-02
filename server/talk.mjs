@@ -79,7 +79,7 @@ import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk, re
 
 export const FOLDER = '.parley';
 /* ITS KEPT WORK FOLDER FULL (#509): its chat lives there, so nothing more can be written to it -- said as such, never
-   as a folder that went (the owner saw it as a disk « disconnected »). */
+   as a folder that went (the owner saw it as a disk "disconnected"). */
 export const WORK_FULL = 'Its work folder is full: this message could not be written. Make it larger (its settings, Work folder) or remove files from it.';
 /* What the owner may choose for archiving a thread (setSplit): messages from 500 to 100,000, days from half a day to a year. */
 export const SPLIT_MESSAGES = Object.freeze([500, 100_000]);
@@ -271,7 +271,7 @@ export class Talk {
        in this server's data -- never in the work folder, which its machine
        writes. Without it, the bridge folder is all there is. */
     constructor({ store, words, vms, conversations, resources, toolbox = null, warm = async () => {}, alert = () => {}, spoke = () => {}, inRoom = () => {}, listenEveryMs = 2000, now = () => Date.now(), rereadAfterMs = REREAD_AFTER_MS, terminal = null, health = null, keptDir = null, screen = null, dropSecret = null, holdLine = null, retag = null, log = (line) => console.log(line) }) {
-        /* Whether Parley's host knows « filed by the AI » (its version); a stand-in may say so. */
+        /* Whether Parley's host knows "filed by the AI" (its version); a stand-in may say so. */
         this.#retag = retag ?? retagKnown(parleyVersion());
         this.#log = log; this.#holdLine = holdLine;
         this.#terminal = terminal; this.#health = health; this.#kept = keptDir; this.#screen = screen; this.#dropSecret = dropSecret;
@@ -659,7 +659,7 @@ export class Talk {
         return changeTopic(this.#dir(name), change, this.#now());
     }
 
-    /* « Put back » (25-12): a message the AI filed under a topic goes back to « All » -- an event of the person's, the last one wins; its words are never touched. */
+    /* "Put back" (25-12): a message the AI filed under a topic goes back to "All" -- an event of the person's, the last one wins; its words are never touched. */
     async untag(name, to, tags) {
         if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
         if (typeof to !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(to)) throw new Refusal(400, 'Say which message (to).');
@@ -683,7 +683,7 @@ export class Talk {
         if (!was) await this.say(name, summaryAsk(topic), undefined, [], undefined, { quick: true, topic });
         return this.topic(name, { name: topic, close: true });
     }
-    /* « New time »: a new topic (its name and the date), the same mission, the last one's summary at its head. */
+    /* "New time": a new topic (its name and the date), the same mission, the last one's summary at its head. */
     async topicAgain(name, { from } = {}) {
         if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
         const old = topicsOf(this.#dir(name)).find((x) => x.name === topicName(from));
@@ -835,7 +835,7 @@ export class Talk {
         if (keys.join('|') !== (r.machineKeys ?? []).join('|')) this.#store.put({ ...r, machineKeys: keys });
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
-        /* #717: with both numbers when they are known (health.mjs `settled`: the peak, now) -- « Disque 85 % → 74 %, réglé »;
+        /* #717: with both numbers when they are known (health.mjs `settled`: the peak, now) -- "Disque 85 % → 74 %, regle";
            else in words. The line that follows closes the alert (Parley folds it, the buttons go: app.js). */
         const KIND_OF = (k) => (/^disk:/.test(k) ? 'disk' : k === 'memory-low' ? 'memory' : /^work-/.test(k) ? 'work' : '');
         if (gone.length) {
@@ -854,7 +854,7 @@ export class Talk {
         const carded = record.disks?.['/work']?.own ? this.proposals?.workShort?.(name, record.disks['/work']) === true : false;
         if (carded) fresh = fresh.filter((p) => p.key !== 'work-low' && p.key !== 'work-full');
         /* ONE CALM LINE when its AI settled it (#710): the level it was told at fell back, its person never having been called
-           for it (else « room again » said it above). With both numbers only (health.mjs `settled`); the reader's words. */
+           for it (else "room again" said it above). With both numbers only (health.mjs `settled`); the reader's words. */
         const told = new Set(this.#store.get(name)?.toldKinds ?? []);
         const calm = [];
         for (const d of record.state === 'Running' ? (record.settled ?? []) : []) { if (told.delete(d.kind)) continue; calm.push(d); }
@@ -865,7 +865,7 @@ export class Talk {
             this.event(name, { kind: 'machine-ok', topic: 'Machine', text: { k: `health-done-${d.kind}`, v: { from: d.from, to: d.to }, t: `Done: ${word} freed (${d.from}% → ${d.to}%).` } });
         }
         if (fresh.length === 0) return;
-        /* A level its person is called at, or that lasted: calm, in its words (`say`), the title just « Machine »; the severe keep theirs. */
+        /* A level its person is called at, or that lasted: calm, in its words (`say`), the title just "Machine"; the severe keep theirs. */
         const calmOnly = fresh.every((p) => p.say && p.level !== 'bad');
         this.event(name, {
             kind: 'machine-problem',

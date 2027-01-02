@@ -137,11 +137,13 @@ export class VmUnknown extends Error {
    a server stalled by itself, not by the host). */
 export const LOAD_KEPT = 12;
 export class HostTally {
-    #now; #log; #kinds = new Map(); #from = 0; #beats = [0, 0]; #kept = []; #loop = null; #cpu = null;
+    #now; #log; #kinds = new Map(); #from = 0; #beats = [0, 0]; #cuts = 0; #kept = []; #loop = null; #cpu = null;
     constructor({ now = () => Date.now(), log = (line) => console.log(line), loop = false } = {}) {
         this.#now = now; this.#log = log;
         if (loop) { this.#loop = monitorEventLoopDelay({ resolution: 20 }); this.#loop.enable(); this.#cpu = process.cpuUsage(); }
     }
+    /* A screen of a terminal cut for want of a pong (bridge.mjs): counted, said in the line of the window. */
+    noteCut() { this.#cuts += 1; }
     /* A look of health answered by its heartbeat (`read`: no command; beat.mjs), or by a command after all. */
     noteBeat(read) { this.#beats[read ? 0 : 1] += 1; }
     /* `run`, each of its commands counted. */
@@ -163,15 +165,16 @@ export class HostTally {
         if (loop && this.#cpu) { const c = process.cpuUsage(this.#cpu); loop.cpuMs = Math.round((c.user + c.system) / 1000); }
         /* Its own memory at the window's end (MB): a server that grows over the hours shows it here (02-12: 1.9 GB after 19 h). */
         if (loop && this.#cpu) { const m = process.memoryUsage(); const mb = (n) => Math.round(n / 1048576); loop.mem = { rss: mb(m.rss), heap: mb(m.heapUsed), external: mb(m.external), buffers: mb(m.arrayBuffers) }; }
-        return { from: this.#from || now, to: now, commands: kinds.reduce((n, k) => n + k.count, 0), ms: kinds.reduce((n, k) => n + k.ms, 0), kinds, beats: { read: this.#beats[0], fallback: this.#beats[1] }, loop };
+        return { from: this.#from || now, to: now, commands: kinds.reduce((n, k) => n + k.count, 0), ms: kinds.reduce((n, k) => n + k.ms, 0), kinds, beats: { read: this.#beats[0], fallback: this.#beats[1] }, cuts: this.#cuts, loop };
     }
     #close(now) {
         const w = this.#window(now);
         const beats = w.beats.read + w.beats.fallback ? `; beat read ${w.beats.read}x, fallback ${w.beats.fallback}x` : '';
-        const loop = w.loop ? `; loop p50 ${w.loop.p50}ms p99 ${w.loop.p99}ms${w.loop.cpuMs !== undefined ? ` cpu ${Math.round(w.loop.cpuMs / 1000)}s` : ''}${w.loop.mem ? `; mem rss ${w.loop.mem.rss} MB heap ${w.loop.mem.heap} MB external ${w.loop.mem.external} MB` : ''}` : '';
-        this.#log(`host: ${w.commands} commands in ${Math.round((now - w.from) / 60_000)} min, ${Math.round(w.ms / 1000)} s spent; ${w.kinds.slice(0, 8).map((k) => `${k.kind} ${k.count}x ${Math.round(k.ms / 1000)}s max ${Math.round(k.maxMs / 1000)}s`).join('; ')}${beats}${loop}`);
+        const cuts = w.cuts ? `; ${w.cuts} screen${w.cuts === 1 ? '' : 's'} cut without a pong` : '';
+        const loop = w.loop ? `; loop p50 ${w.loop.p50}ms p99 ${w.loop.p99}ms max ${w.loop.max}ms${w.loop.cpuMs !== undefined ? ` cpu ${Math.round(w.loop.cpuMs / 1000)}s` : ''}${w.loop.mem ? `; mem rss ${w.loop.mem.rss} MB heap ${w.loop.mem.heap} MB external ${w.loop.mem.external} MB` : ''}` : '';
+        this.#log(`host: ${w.commands} commands in ${Math.round((now - w.from) / 60_000)} min, ${Math.round(w.ms / 1000)} s spent; ${w.kinds.slice(0, 8).map((k) => `${k.kind} ${k.count}x ${Math.round(k.ms / 1000)}s max ${Math.round(k.maxMs / 1000)}s`).join('; ')}${beats}${cuts}${loop}`);
         this.#kept = [{ ...w, kinds: w.kinds.slice(0, 20) }, ...this.#kept].slice(0, LOAD_KEPT);
-        this.#kinds = new Map(); this.#from = now; this.#beats = [0, 0]; this.#loop?.reset(); if (this.#cpu) this.#cpu = process.cpuUsage();
+        this.#kinds = new Map(); this.#from = now; this.#beats = [0, 0]; this.#cuts = 0; this.#loop?.reset(); if (this.#cpu) this.#cpu = process.cpuUsage();
     }
     /* The windows, the newest first: the one under way (`open`), then the closed ones. A window past its
        time with no command since is closed here: an idle server still says so. */
@@ -259,8 +262,8 @@ export class Vms {
        (fstrim; the VM manager's disks take it, discard=unmap), and the disk file on the host shrinks to what
        is really used. Ubuntu does it once a week by itself; asked here every hour and before each stop or
        sleep. A second one is quick: only what changed since is looked at. */
-    /* 27-11 (Multipass #5617, the owner: « ça fait pas de mal »): each one says in the log what it gave back and
-       how long it took -- « trim clv-x: 1834 MB given back in 3.8 s » --, real figures of real use. */
+    /* 27-11 (Multipass #5617, the owner: "ca fait pas de mal"): each one says in the log what it gave back and
+       how long it took -- "trim clv-x: 1834 MB given back in 3.8 s" --, real figures of real use. */
     async trim(conversation, timeoutMs = TRIM_MS) {
         const began = this.#now();
         const r = await this.execMachine(conversation, ['sudo', '-n', 'fstrim', '--all', '--verbose'], { timeoutMs });

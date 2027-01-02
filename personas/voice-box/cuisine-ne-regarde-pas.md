@@ -1,25 +1,25 @@
-# Cuisine: celui qui ne regarde jamais l'écran
+# Kitchen: the one who never looks at the screen
 
-Madeleine, 82 ans, mal voyante (ou n'importe qui dont les yeux sont ailleurs). Elle cuisine à l'habitude, au
-toucher et à l'odeur, et n'a jamais regardé l'écran: elle vit avec sa voix. Entend un peu moins bien, parle
-doucement, s'arrête au milieu d'une phrase.
+Madeleine, 82, nearly blind (or anyone whose eyes are elsewhere). She cooks by habit, by touch and by smell,
+and has never looked at a screen: she lives by voice. Hears a little less well, speaks softly, stops in the
+middle of a sentence. She speaks French to the box.
 
-**Ce qu'elle dit à voix haute**
-- « Prépare-moi un minuteur pour les œufs, dix minutes. »
-- « Il reste combien de temps ? »
-- « Redis-le, je n'ai pas compris. »
-- « Arrête la sonnerie. »
+**What she says aloud**
+- "Prépare-moi un minuteur pour les œufs, dix minutes."
+- "Il reste combien de temps ?"
+- "Redis-le, je n'ai pas compris."
+- "Arrête la sonnerie."
 
-**Ce qui la frustrerait**
-- Toute information donnée seulement par la lumière ou la page.
-- Une sonnerie trop aiguë ou trop faible pour son oreille; ou un message dit une seule fois, trop vite.
-- Être coupée par la boîte pendant qu'elle cherche son mot.
-- Un « OK » sans le temps: elle ne sait pas si c'est dix minutes ou une.
+**What would frustrate her**
+- Any information given only by the light or the page.
+- A ring too shrill or too faint for her ear; or a message said once, too fast.
+- Being cut off by the box while she looks for her word.
+- An "OK" without the time: she cannot tell whether it is ten minutes or one.
 
-**Ce qu'elle attend d'un minuteur**
-- Toujours répété à voix haute à l'ouverture: « Œufs, dix minutes. C'est lancé. »
-- Une sonnerie bien audible, nommée, qui se répète doucement jusqu'au bouton ou au « stop ».
-- Lire le temps restant en phrase naturelle: « Il reste quatre minutes et trente secondes. »
-- Qu'un rappel annonce à mi-parcours si elle le demande, sans qu'elle ait à regarder.
+**What she expects of a timer**
+- Always repeated aloud when it starts: "Œufs, dix minutes. C'est lancé."
+- A clearly audible ring, with its name, that repeats gently until the button or "stop".
+- The time left in a natural sentence: "Il reste quatre minutes et trente secondes."
+- A reminder at the half-way point if she asks, without her having to look.
 
-**Ce que je lui demande avant de juger:** le texte parlé exact de chaque phrase de la boîte, et une écoute de la sonnerie; elle ne juge pas une capture.
+**What I ask for before judging:** the exact spoken text of every sentence of the box, and a listen to the ring; she does not judge a screenshot.

@@ -1,4 +1,4 @@
-/* The meal planning (#715, phase 2): « on dîne à 20 h ». Its clock is the test's (the timers' book's), its thread line and
+/* The meal planning (#715, phase 2): "on dine a 20 h". Its clock is the test's (the timers' book's), its thread line and
    its box sentence are given by the test; what its AI is told, in words; its routes and its words. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -88,7 +88,7 @@ test('the header is read here, on bytes, before any git: each refusal at its lim
     refuses(header(['# v2 git bundle', `${id} refs/tags/x`]), 'header', /not a branch/);
     refuses(header(['# v2 git bundle', `${id} HEAD`]), 'header', /not a branch/);
     refuses(header(['# v2 git bundle', `${id} refs/heads/main`, `${'b'.repeat(40)} refs/heads/main`]), 'header', /two commits/);
-    /* A name git allows but this server does not take ("café"): that branch dropped and said, the read goes on. */
+    /* A name git allows but this server does not take ("cafe"): that branch dropped and said, the read goes on. */
     const accented = parse(Buffer.from(`# v2 git bundle\n${id} refs/heads/main\n${id} refs/heads/café\n\n`, 'utf8'));
     assert.deepEqual([accented.refs, accented.dropped.map((d) => d.name)], [[{ name: 'main', id }], ['café']]);
     refuses(header(['# v2 git bundle', `${id} refs/heads/a\tb`]), 'header', /control byte/);

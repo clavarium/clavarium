@@ -5,7 +5,7 @@
    touched, because it is the same in both versions of the file. Nothing is run again (a script added is not run).
    → true when done; false when the page shown no longer follows the file (a script built it otherwise): then it is
    shown again. Nodes the listener adds itself carry data-folio-own and are passed over; so is Annotepage's layer
-   (<annotepage-notes>: the numbers on the page of « ✨ Ask the AI », #453), which is no part of the file. */
+   (<annotepage-notes>: the numbers on the page of "✨ Ask the AI", #453), which is no part of the file. */
 window.folioMorph = (before, after) => {
     const parse = (t) => new DOMParser().parseFromString(t, 'text/html');
     const a = parse(before); const z = parse(after);

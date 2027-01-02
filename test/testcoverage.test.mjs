@@ -218,7 +218,7 @@ test('the readable map is generated from the computed map: a section per feature
     const map = { commit: 'abcdef123', date: '2026-12-23', tests: { 'e2e/a.e2e.mjs': ['server/boxes.mjs'], 'test/b.test.mjs': ['server/boxes.mjs', 'server/timers.mjs'] }, blobs: {}, seconds: { 'e2e/a.e2e.mjs': 125 } };
     const text = renderMapFromCoverage(MANIFEST, map);
     assert.match(text, /## Boîtier vocal/);
-    assert.match(text, /\| `e2e\/a\.e2e\.mjs` \| e2e \|.*2,1 min/);
+    assert.match(text, /\| `e2e\/a\.e2e\.mjs` \| e2e \|.*2\.1 min/);
     assert.match(text, /server\/boxes\.mjs/);
     assert.match(text, /abcdef1/);
     assert.equal(text, renderMapFromCoverage(MANIFEST, map));

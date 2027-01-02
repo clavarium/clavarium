@@ -11,7 +11,7 @@ import { bench, SKIP, openView, hasView } from './bench.mjs';
    only when asked; Reply writes the start of a request in the chat, never sends. A mail gone, and a device
    that may not read that mailbox: one line each. The mailbox is a connector of this test (Tether's own is
    proved in Tether): it answers mail.open from the mails below.
-   CHIPS (phases B and C): a reply its AI asks for says « in reply to ✉ the original » under its title, and a
+   CHIPS (phases B and C): a reply its AI asks for says "in reply to ✉ the original" under its title, and a
    mail the AI cites ([Subject](mail:REF)) is a chip in its message; a tap on either opens the same viewer. */
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const mail = (remote) => `Message-ID: <quote-1@example.com>
@@ -131,7 +131,7 @@ test('a mail cited by its reference: from a card and from a link, the viewer as 
     assert.equal(await cited.locator('.parley-refchip-text').innerText(), 'Re: Bathroom leak');
     assert.equal(await cited.locator('.parley-refchip-note').innerText(), '· Plomberie');
     assert.equal(await me.page.locator('#simple-thread .parley-said a[href^="javascript"]').count(), 0, 'any other scheme stays text');
-    /* B: a reply its AI asks for -- « in reply to ✉ Re: Bathroom leak · Plomberie Example » under its title. */
+    /* B: a reply its AI asks for -- "in reply to ✉ Re: Bathroom leak · Plomberie Example" under its title. */
     assert.equal((await me.api('/api/tether/level', { target: 'work-mail', agent: 'conversation:asker', level: 'propose' })).status, 200);
     const side = join(work, '.tether');
     mkdirSync(side, { recursive: true });
@@ -182,6 +182,6 @@ test('a mail cited by its reference: from a card and from a link, the viewer as 
     assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing past the edge');
     await phone.page.screenshot({ path: join(CHIPS, 'chips-phone-light.png') });
 
-    /* (15-12: no device paired by a code any more; one who may not open the mailbox: test/mailref.test.mjs, « not-yours ».) */
+    /* (15-12: no device paired by a code any more; one who may not open the mailbox: test/mailref.test.mjs, "not-yours".) */
     assert.deepEqual(me.errors, []); assert.deepEqual(phone.errors, []);
 });

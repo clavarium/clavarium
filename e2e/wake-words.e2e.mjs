@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP } from './bench.mjs';
 
-/* THE WORD THAT STARTS DICTATION, CHOSEN FROM A LIST (19-12, #540): Settings > This device > Voice offers « Mésange »
+/* THE WORD THAT STARTS DICTATION, CHOSEN FROM A LIST (19-12, #540): Settings > This device > Voice offers "Mesange"
    (by default) and the well-known words; the line under the switch and the chat's menu name the word chosen; turned
    on, only that word's model is fetched; another chosen, its model is fetched in its place. Kept by this browser. */
 test('the wake word chosen from a list: named where the switch is, its model alone fetched, kept by this browser', { skip: SKIP }, async (t) => {
@@ -53,7 +53,7 @@ test('the wake word chosen from a list: named where the switch is, its model alo
     assert.equal(await pick.inputValue(), 'alexa');
     assert.equal(await me.page.locator('#wake-on').isChecked(), true);
 
-    /* Back to Mésange: the default, nothing kept for it. */
+    /* Back to Mesange: the default, nothing kept for it. */
     await pick.selectOption('mesange');
     assert.equal(await me.page.evaluate(() => localStorage.getItem('clavarium-wake-word')), null);
     assert.equal(await hint.innerText(), 'Wake word: “Mésange” · this device only');

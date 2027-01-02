@@ -2,7 +2,7 @@
  * only PROPOSE one, through Tether -- exactly as a mail it may not send becomes a card the person approves
  * (demandes.mjs). Tether's generic feature (clavarium-tether, server/settings.mjs): a target lists the settings it
  * accepts proposals for; `tether propose` is checked against that list, ALWAYS asked of a person (whatever the
- * level, never « always »), and applied by the target's connector only once approved.
+ * level, never "always"), and applied by the target's connector only once approved.
  *
  *   THE TARGET        one, `settings`, given to every conversation (tethers.mjs); its connector is this file's: what
  *                     it lists, reviews and applies is always the asking conversation's own (who asks is said by its
@@ -12,7 +12,7 @@
  *                     rights the one access gate asks of whoever says yes (access.mjs, POST /api/tether/decide), and
  *                     the server function that applies it -- the same as Settings uses.
  *   THE CARD          Tether's waiting request, drawn as every approval in the chat (proposalView, Parley's request
- *                     card): what it is now -> what it becomes, Refuse / Apply, « Change... » to the Settings place.
+ *                     card): what it is now -> what it becomes, Refuse / Apply, "Change..." to the Settings place.
  *   FOR A WHILE       an access given for 1 h, a day, a week: taken back by this server at its end (turn()), to what
  *                     it was before -- unless a person changed it by hand meanwhile.
  *
@@ -40,7 +40,7 @@ const MINUTES = { '1h': 60, '1d': 1440, '7d': 10080 };
 const FOR_SAID = { '1h': ['req-for-1h', 'for 1 hour'], '1d': ['req-for-1d', 'for 1 day'], '7d': ['req-for-7d', 'for 7 days'], always: ['req-for-always', 'until taken back'] };
 
 /* THE REGISTRY: what a conversation may propose. `place`: the chapter of its Settings that changes it by hand
-   (« Change... »). `gate(name, values, ctx)`: what the person who says yes must hold (access.mjs letters). */
+   ("Change..."). `gate(name, values, ctx)`: what the person who says yes must hold (access.mjs letters). */
 export const REGISTRY = Object.freeze([
     { id: 'machine', label: 'Machine size', place: 'machine',
         description: 'more memory, cores, disk or work folder for your machine',
@@ -170,14 +170,14 @@ function measuredLines(m) {
 
 /* THE CARD of a waiting proposal (Tether's request: q.card { kind: 'propose', item, values, fields: [{ id, label,
    now?, after }], for?, about? }), as every approval of the chat: one line what, its before -> after, Refuse / Apply,
-   « Change... » to the place of Settings that does it by hand. Never « Always ». What the SERVER measured is kept
+   "Change..." to the place of Settings that does it by hand. Never "Always". What the SERVER measured is kept
    apart from what the AI says and what it tried. */
 export function proposalView(q, { conv = '' } = {}) {
     const c = q?.card ?? {}; const id = String(q?.id ?? '');
     const name = String(q?.agent?.id ?? '').startsWith(AGENT) ? String(q.agent.id).slice(AGENT.length) : '';
     const item = itemOf(c.item);
     const fields = (c.fields ?? []).filter((f) => !['asset', 'tried', 'need'].includes(f.id) && f.now !== 'same');
-    /* An access: one word for each change (« read → write »), said whole in each language. */
+    /* An access: one word for each change ("read → write"), said whole in each language. */
     const level = (l) => (LEVEL_SAID[l] ? l : 'none');
     const lines = fields.map((f) => (f.id === 'level'
         ? said(`req-level-${level(f.now)}-${level(f.after)}`, level(f.now) === level(f.after) ? `Access ${LEVEL_SAID[level(f.after)][1]}` : `Access ${LEVEL_SAID[level(f.now)][1]} → ${LEVEL_SAID[level(f.after)][1]}`)
@@ -208,11 +208,11 @@ export function proposalView(q, { conv = '' } = {}) {
             ...(c.values?.tried ? [[said('req-fact-tried', 'Already tried'), String(c.values.tried)]] : []),
         ],
         yes: { id: `allow:${id}`, label: said('req-yes-apply', 'Apply') }, no: { id: `deny:${id}`, label: said('req-no-refuse', 'Refuse') },
-        /* « Change... »: the place of Settings that does it by hand, these values already picked there (app.js). */
+        /* "Change...": the place of Settings that does it by hand, these values already picked there (app.js). */
         ...(item && name ? { more: { id: `settings:${item.place}.${name}${c.item === 'machine' ? `.${Object.entries(c.values ?? {}).filter(([k, x]) => ['memory', 'cpus', 'disk', 'work'].includes(k) && Number.isFinite(Number(x))).map(([k, x]) => `${k}=${Number(x)}`).join(',')}` : ''}`, label: said('req-change-dots', 'Change…') } } : {}),
         ...(conv.trim() ? { conv: conv.trim() } : {}),
         /* Who proposes (#642): the server's own card (a work folder almost completely full) says it is the server's --
-           Parley's band « The server proposes » instead of « The AI asks for your permission ». */
+           Parley's band "The server proposes" instead of "The AI asks for your permission". */
         ...(server ? { from: 'server' } : {}),
     };
 }
@@ -227,7 +227,7 @@ export class Proposals {
     #conversations; #resources; #attach; #mayList; #timed; #now; #timer = null; #past; #kept;
     /* Set by the server: `health` (its last look, health.mjs), `pending(name)` (its proposals waiting, Tether's),
        `ask(name, args)` (a proposal in its name), `tell(name, line)` (a line to its AI), `say(name, event)` (a line
-       of its thread), `exec(name, argv)` (a command in its machine), `enabled(name)` (its owner's « AI proposals »). */
+       of its thread), `exec(name, argv)` (a command in its machine), `enabled(name)` (its owner's "AI proposals"). */
     health = null; pending = () => []; ask = null; tell = null; say = null; exec = null; enabled = () => true;
     constructor({ conversations, resources, attach, mayList = () => true, timed, past = null, kept = null, now = () => Date.now() }) {
         this.#conversations = conversations; this.#resources = resources; this.#attach = attach; this.#mayList = mayList;
@@ -277,7 +277,7 @@ export class Proposals {
         const h = this.#history();
         this.#past.set({ ...h, refused: h.refused.filter((x) => x.token !== token), cards: h.cards.filter((x) => x.token !== token) });
         if (typeof this.ask !== 'function') throw new Refusal(503, 'Proposals are not available here.');
-        /* Its own card again if it was the server's (« The server proposes »), else its AI's (the checks skipped: the person asks). */
+        /* Its own card again if it was the server's ("The server proposes"), else its AI's (the checks skipped: the person asks). */
         this.#serverAsks.set(name, c.by === 'server' ? 'server' : 'undo');
         void Promise.resolve(this.ask(name, { target: SETTINGS, ...c.args })).catch(() => {});
         return { ok: true };
@@ -465,7 +465,7 @@ export class Proposals {
     /* THE SERVER'S OWN CARD, A LAST RESORT (#618/#642, the owner 19-12): its work folder almost full is told to its
        AI only (healthdocket.mjs: clean up first, propose as a last resort). Almost COMPLETELY full (LIMITS.workLast*)
        and no proposal of its AI waiting, the server proposes the next size Settings offers itself -- in its
-       conversation's name (`ask`: Tether's propose, the same card), marked as the server's (« The server proposes »).
+       conversation's name (`ask`: Tether's propose, the same card), marked as the server's ("The server proposes").
        Each look of its health (talk.mjs) while its folder is short: once an episode. Whether the card was posted. */
     #lastCard = new Map();
     #serverAsks = new Map();

@@ -1,4 +1,4 @@
-/* A VOICE CONVERSATION IN THE PAGE (17-12): a long press on the chat's microphone, or « Voice conversation » in its
+/* A VOICE CONVERSATION IN THE PAGE (17-12): a long press on the chat's microphone, or "Voice conversation" in its
    dictation menu; a turn is dictated (the fake microphone), ends after its quiet and goes with `converse`; the answer
    is read; a tap while it reads cuts it, and the next turn goes with `cut: { after }` -- the words of the part that
    played (x-part-text). The voice is a stand-in (as in speak.e2e.mjs). With CLAVARIUM_E2E_SHOTS=<folder>: the

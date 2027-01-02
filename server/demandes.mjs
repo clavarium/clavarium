@@ -127,15 +127,15 @@ function leaseView(q, c) {
     };
 }
 
-/* `conv` (16-12, Parley 0.17.122: « L'IA de « {conv} » demande votre autorisation »): the asking conversation's name
+/* `conv` (16-12, Parley 0.17.122: "L'IA de "{conv}" demande votre autorisation"): the asking conversation's name
    as shown -- given only by a caller that knows the person sees that conversation; else none. */
 export function demandeView(q, { conv = '' } = {}) {
     if (q?.card?.kind === 'lease') return leaseView(q, q.card);
-    /* A setting its AI proposes (#618, proposals.mjs): before -> after, Apply / Refuse, « Change... »; never « Always ». */
+    /* A setting its AI proposes (#618, proposals.mjs): before -> after, Apply / Refuse, "Change..."; never "Always". */
     if (q?.card?.kind === 'propose') return proposalView(q, { conv });
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
-    /* Its own domain, to tell who is outside it -- none at a public provider (mailproviders.mjs): no « externe », no
+    /* Its own domain, to tell who is outside it -- none at a public provider (mailproviders.mjs): no "externe", no
        "outside your domain" shown there. But what leaves leaves: for what keeps one safe (irreversible), every
        recipient of such a sender counts as outside (`leaving`). */
     const selfDomain = String(c.self ?? '').split('@')[1] ?? '';
@@ -172,7 +172,7 @@ export function demandeView(q, { conv = '' } = {}) {
         if (about.from && c.action !== 'reply') v.facts.push(fact('from', String(about.from)));
         if (about.date && !sending) v.facts.push(fact('date', when(about.date)));
         /* A reply goes to the original's sender (and, to all, to its other recipients): said with their addresses even
-           when the act names none itself (06-11, the owner: « à qui, avec l'adresse mail »); outside the domain, said so. */
+           when the act names none itself (06-11, the owner: "a qui, avec l'adresse mail"); outside the domain, said so. */
         if (!c.to?.length && c.action === 'reply' && about.from) {
             const addr = (x) => (/<([^>]+)>/.exec(String(x))?.[1] ?? String(x)).trim();
             const me = String(c.self ?? '').toLowerCase();
@@ -195,8 +195,8 @@ export function demandeView(q, { conv = '' } = {}) {
         if (where) sub.push(where);
         if (c.body) { sub.push(count(String(c.body).split('\n').length, 'req-lines')); v.quote = plain(c.body); }
         if (c.files?.length) sub.push(count(c.files.length, 'req-attachments'));
-        /* The mail it answers, forwards or acts on (Tether's about.ref, 06-11): a chip under the title, « en réponse à
-           ✉ Subject · sender », opened in the mail viewer (Parley's `re`, app.js openMailRef) -- read only when tapped. */
+        /* The mail it answers, forwards or acts on (Tether's about.ref, 06-11): a chip under the title, "en reponse a
+           ✉ Subject · sender", opened in the mail viewer (Parley's `re`, app.js openMailRef) -- read only when tapped. */
         if (typeof about.ref === 'string' && about.ref.startsWith('mail:') && ['reply', 'forward', 'move', 'flag', 'delete'].includes(c.action)) {
             v.re = { ref: about.ref, label: about.subject ? String(about.subject) : w('req-a-message'), ...(about.from ? { note: nameOfAddr(about.from) } : {}),
                 ...(c.action === 'reply' ? {} : { lead: w(c.action === 'forward' ? 'request-re-forward' : 'request-re-mail') }) };
@@ -213,7 +213,7 @@ export function demandeView(q, { conv = '' } = {}) {
         if (c.action === 'respond') v.title = w(`req-cal-respond${about.start ? '-when' : ''}`, { answer: w(`req-yes-${answer || 'answer'}`), name: quoted(about.title, 'req-an-invitation'), ...(about.start ? { when: when(about.start, about.end) } : {}) });
         else if (c.action === 'create') v.title = w(`req-cal-create${c.start ? '-when' : ''}`, { name: c.title ? quoted(c.title) : w('req-new-event'), ...(c.start ? { when: when(c.start, c.end) } : {}) });
         else if (c.action === 'delete') v.title = w(`req-cal-delete${about.start ? '-when' : ''}`, { name, ...(about.start ? { when: when(about.start, about.end) } : {}) });
-        /* 16-12, the owner: a renamed event was said « Déplacer »: moved only when its time really changes (the same
+        /* 16-12, the owner: a renamed event was said "Deplacer": moved only when its time really changes (the same
            time written another way is no move), its before -> after then the times; a rename shows the names. */
         else if (c.action === 'update') v.title = moved ? w('req-cal-move', { name, when: when(c.start, c.end ?? about.end) }) : w('req-cal-change', { name });
         else if (c.action === 'attach') v.title = w('req-cal-attach', { files: filesLine(c.files), name });

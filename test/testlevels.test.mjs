@@ -172,12 +172,12 @@ import { readFileSync } from 'node:fs';
 test('the map: a line to doubt, a section per category with its what, sources, tests, level and minutes', () => {
     const m = { ...M, categories: { box: { feature: 'Boîtier', title: 'Le boîtier vocal', paths: ['server/box*.mjs', 'web/wake/**'] }, chat: { feature: 'Chat', title: 'Le chat', paths: ['server/converse.mjs'] }, web: { feature: 'Web', title: 'La page', paths: ['web/app.js'] } } };
     const text = renderMap(m, ['server/boxes.mjs', 'server/boxsources.mjs', 'server/converse.mjs', 'web/app.js']);
-    assert.match(text.split('\n').slice(0, 6).join('\n'), /En cas de doute : `npm run test:release` \(tout, environ 1 h\)/);
+    assert.match(text.split('\n').slice(0, 6).join('\n'), /In doubt: `npm run test:release` \(everything, about 1 h\)/);
     assert.match(text, /## Boîtier/);
-    assert.match(text, /Ce que c'est : Le boîtier vocal/);
+    assert.match(text, /What it is: Le boîtier vocal/);
     assert.match(text, /server\/boxes\.mjs/);
     assert.match(text, /\| `e2e\/box-a\.e2e\.mjs` \| e2e \| touch \| 30 s \|/);
-    assert.match(text, /\| `test\/box\.test\.mjs` \| unitaire \| always \|/);
+    assert.match(text, /\| `test\/box\.test\.mjs` \| unit \| always \|/);
     assert.equal(renderMap(m, ['server/boxes.mjs']), renderMap(m, ['server/boxes.mjs']));
 });
 

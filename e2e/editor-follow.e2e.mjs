@@ -19,9 +19,9 @@ test("follow: the AI's change comes in, marked; a block changed on both sides as
     await me.page.locator('#preview-edit').click();
     const page = me.page; const blk = page.locator('.fb-doc .fb-blk');
     await me.until('its blocks', async () => (await blk.count()) === 3);
-    /* mine: « Un. » changed */
+    /* mine: "Un." changed */
     await blk.nth(0).click(); await page.keyboard.press('End'); await page.keyboard.type(' bis');
-    /* its AI: « Trois. » changed */
+    /* its AI: "Trois." changed */
     writeFileSync(file, 'Un.\n\nDeux.\n\nTrois, par l’IA.\n');
     await me.until('its change shown', async () => /par l’IA/.test(await blk.nth(2).innerText()), 15000);
     assert.equal(await page.locator('.fb-blk.ai').count(), 1);
@@ -29,7 +29,7 @@ test("follow: the AI's change comes in, marked; a block changed on both sides as
     await page.locator('#edit-save').click();
     await me.until('saved', async () => /Saved/.test(await page.locator('#edit-info').innerText()));
     assert.equal(readFileSync(file, 'utf8'), 'Un. bis\n\nDeux.\n\nTrois, par l’IA.\n');
-    /* both on « Deux. »: asked; mine as a copy */
+    /* both on "Deux.": asked; mine as a copy */
     await blk.nth(1).click(); await page.keyboard.press('End'); await page.keyboard.type(' moi');
     writeFileSync(file, 'Un. bis\n\nDeux, IA.\n\nTrois, par l’IA.\n');
     await me.until('asked', async () => page.locator('.edit-ask').isVisible(), 15000);

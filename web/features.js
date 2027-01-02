@@ -62,7 +62,7 @@
         const nameOf = (c) => w(`features-${c.id}-name`, c.name);
         const shortOf = (c) => w(`features-${c.id}-short`, SHORT[c.id] ?? c.name);
         const benefitOf = (c) => w(`features-${c.id}-benefit`, c.benefit);
-        /* A state's word: its numbers become {n}, {m} (« 2 devices » -> features-w-{n} devices). */
+        /* A state's word: its numbers become {n}, {m} ("2 devices" -> features-w-{n} devices). */
         const wordOf = (text) => {
             if (!text) return '';
             const nums = String(text).match(/\d+/g) ?? []; const names = ['n', 'm'];
@@ -384,7 +384,7 @@
             const lb = el('span', 'ft-lbl', esc(w('features-share-t', 'Help improve Clavarium by sharing anonymous usage information'))); lb.id = 'ft-share-lbl';
             const see = btn(esc(w('features-share-see', 'See what is sent')), 'as-link', () => { S.seeSent = !S.seeSent; render(); }); see.setAttribute('aria-expanded', String(S.seeSent)); see.setAttribute('aria-controls', 'ft-sent');
             line.append(sw, lb, see); host.append(line);
-            /* Annotepage's own anonymous statistics (« ✨ Ask the AI » on a page, #453): on as it ships them, the owner's switch. */
+            /* Annotepage's own anonymous statistics ("✨ Ask the AI" on a page, #453): on as it ships them, the owner's switch. */
             const ap = el('div', 'ft-share');
             const asw = window.clavariumKit.Switch({ on: true, onChange: async (now) => { try { await env.post(`${env.API}/annotepage/settings`, { statistics: now }); } catch { asw.set(!now); } } });
             asw.setAttribute('aria-labelledby', 'ft-ap-lbl');

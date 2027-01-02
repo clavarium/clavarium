@@ -593,3 +593,35 @@ test('a drive picked with a folder: config.root, the folder in the title, its ow
     await assert.rejects(n.accounts.pickDrives({ pick: nres.files, drives: ['b!own'], folders: { 'b!own': 'Nope' } }), /^Error: No such folder: \/Nope$|^No such folder: \/Nope$/);
     assert.equal(n.made.size, 0, 'nothing kept');
 });
+
+/* A FOLDER FROM AN ACCOUNT ALREADY CONNECTED (Assets > New folder): the drives of a signed-in account are listed
+   again without a second sign-in; an account connected before files says to sign in again. */
+test('files of a connected account: a new pick from one of its targets, Microsoft and Google', async (t) => {
+    for (const [make, provider, user, drives] of [[msBench, 'microsoft', 'erin@example.com', ['OneDrive — erin@example.com', 'SharePoint · Team · Documents', 'SharePoint · Sales · Contracts']], [gBench, 'google', 'gail@example.com', ['Google Drive — gail@example.com', 'Shared drive · Team', 'Shared drive · Sales']]]) {
+        const b = make(t);
+        const res = await connect(b.accounts, { provider, user, kinds: ['mail', 'files'] });
+        await b.accounts.drives({ pick: res.files });
+        await b.accounts.pickDrives({ pick: res.files, drives: [provider === 'google' ? 'mydrive' : 'b!own'] });
+        const mail = [...b.made.values()].find((x) => x.kind === 'mail');
+        const again = await b.accounts.filesOf({ id: mail.id });
+        assert.equal(again.provider, provider); assert.equal(again.user, user);
+        assert.ok(again.files, 'a pick is open');
+        assert.ok(!JSON.stringify(again).includes('access') && !JSON.stringify(again).includes('refresh'), 'no token for the page');
+        const listed = await b.accounts.drives({ pick: again.files });
+        assert.deepEqual(listed.drives.map((d) => d.title), drives);
+        const made = await b.accounts.pickDrives({ pick: again.files, drives: [listed.drives[1].id] });
+        assert.equal(made.targets.length, 1);
+        assert.equal(b.made.get(made.targets[0].id).secrets.refresh, mail.secrets.refresh, 'the same account, no second secret');
+        await assert.rejects(b.accounts.filesOf({ id: 'nope' }), /No such/);
+    }
+});
+
+test('files of a connected account: connected before files, it says to sign in again', async (t) => {
+    const b = msBench(t, { scope: 'https://graph.microsoft.com/Mail.ReadWrite offline_access' });
+    await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['mail'] });
+    const mail = [...b.made.values()][0];
+    await assert.rejects(b.accounts.filesOf({ id: mail.id }), /sign in again/);
+    const c = bench(t);
+    c.made.set('files-classic-x', { id: 'files-classic-x', kind: 'files', config: { user: 'x' }, secrets: { password: 'p' } });
+    await assert.rejects(c.accounts.filesOf({ id: 'files-classic-x' }), /not an account/);
+});

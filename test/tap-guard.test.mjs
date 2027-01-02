@@ -1,4 +1,4 @@
-/* A TAP THAT MOVED A LITTLE (16-12, the owner: « vérifier tout le côté tactile »): the page is pressed through Parley's
+/* A TAP THAT MOVED A LITTLE (16-12, the owner: "verifier tout le cote tactile"): the page is pressed through Parley's
    kit (tapTolerant), installed once by kit.js on the whole document -- its own buttons, Parley's chat, Binder's lists
    -- so a bare 'click' is covered by itself. What could escape it fails here: a page that loads scripts without the
    kit, or something that acts at the press itself (pointerdown, touchstart, touchend) without saying why

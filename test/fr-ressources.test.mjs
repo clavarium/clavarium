@@ -1,4 +1,4 @@
-// French says « ressource(s) », never « asset(s) »; the English page keeps « Assets » (11-12).
+// French says "ressource(s)", never "asset(s)"; the English page keeps "Assets" (11-12).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

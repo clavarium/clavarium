@@ -35,7 +35,7 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await op('copy');
     await me.until('copied', async () => (readFileSync(file, 'utf8').match(/premier/g) ?? []).length === 2);
     assert.equal(plain(readFileSync(file, 'utf8')), PAGE.replace('  <div class="card"><h3>Un</h3><p>premier</p></div>\n', '  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n'));
-    /* shown again at the copy, its bar there: moved after « Deux » */
+    /* shown again at the copy, its bar there: moved after "Deux" */
     await me.until('the bar on the copy', async () => frame.locator('#folio-bar').isVisible());
     await op('down');
     await me.until('moved', async () => /second[\s\S]*premier/.test(readFileSync(file, 'utf8')));
@@ -48,7 +48,7 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     assert.match(readFileSync(file, 'utf8'), /<meta name="version" content="3">/, 'copied, moved, removed: three saves of a person, version 3 (#453)');
     assert.equal(await frame.locator('body').getAttribute('data-run'), run, 'not loaded again');
     assert.equal(await frame.locator('.card').count(), 2);
-    /* still edited where it is, its marks matching the file: « second » written and saved */
+    /* still edited where it is, its marks matching the file: "second" written and saved */
     await frame.locator('.card p', { hasText: 'second' }).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type('!');
     await me.page.locator('#edit-save').click();
     await me.until('saved', async () => readFileSync(file, 'utf8').includes('<p>second!</p>'));
@@ -59,7 +59,7 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await me.page.locator('#edit-save').click();
     await me.until('the cell saved', async () => /<td>2b<\/td>/.test(readFileSync(file, 'utf8')));
     assert.match(readFileSync(file, 'utf8'), /<th>A<\/th>/);
-    /* ✨ in Page mode (08-12, one way): words chosen show « Ask the AI », which opens Annotepage's panel beside the page */
+    /* ✨ in Page mode (08-12, one way): words chosen show "Ask the AI", which opens Annotepage's panel beside the page */
     await frame.locator('.card p', { hasText: 'premier' }).evaluate((e) => { const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, 7); const x = getSelection(); x.removeAllRanges(); x.addRange(r); });
     await me.until('its bubble', async () => (await frame.locator('#folio-ask').getAttribute('data-quote')) === 'premier' && frame.locator('#folio-ask').isVisible());
     await frame.locator('#folio-ask button[data-act="ask"]').click();

@@ -34,7 +34,7 @@
  *                  A group of assets opens in it too (assets step 5): groupLevels, groupLevel, groupFanOut give a level
  *                  to every member that takes it (skippedSaid: the others, said once); GroupChip, an asset's group ▾.
  *   AssetPicker    GIVE… (07-11, assets step 4): the one list of what a conversation has not yet, one chosen, its right,
- *                  then « Give »; a new asset below it (NewAsset). assetPickModel places the rows.
+ *                  then "Give"; a new asset below it (NewAsset). assetPickModel places the rows.
  *   RIGHTS         THE ONE TABLE of what an asset can be given at, by its kind and by who gets it (a
  *                  conversation); "none" first. RightsBadge reads a right, RightsPicker sets it.
  *
@@ -101,7 +101,7 @@
     }
 
     /* IDLE (07-11, the tidy-up): nothing for 12 h or more. Never one that waits for you, never one asleep.
-       `idleFor` is how long (0: not idle); `idleWords` says it: « rien depuis 14 h », « … 2 j », « … 3 sem. ». */
+       `idleFor` is how long (0: not idle); `idleWords` says it: "rien depuis 14 h", "… 2 j", "… 3 sem.". */
     const IDLE_MS = 12 * 3600_000;
     const idleFor = (at, { now = Date.now(), waits = false, asleep = false } = {}) => {
         const t = typeof at === 'number' ? at : Date.parse(at ?? '');
@@ -121,7 +121,7 @@
 
     /* Confirm in place of `button`: the question, Keep (focused), then the action. Escape keeps.
        Returns { close }. `onYes()` may be async; the action stays pressed till it is done. */
-    /* Parley's (parley-kit.js): asked in place, ONE rule -- the question, « Cancel », then the action (its verb); Cancel
+    /* Parley's (parley-kit.js): asked in place, ONE rule -- the question, "Cancel", then the action (its verb); Cancel
        focused, Escape cancels, a dangerous action red. `element` + `opener`: drawn in a holder of the page instead of
        a button's place (its ids kept with `ids`). Gives back { element, close, yes, cancel }. */
     function InlineConfirm(button, { question = '', yes = 'Remove', cancel, danger = true, onYes = () => {}, onCancel = () => {}, element = null, opener = null, ids = {}, cls = '' } = {}) {
@@ -289,12 +289,12 @@
         return root;
     }
 
-    /* THE TOP BAR (06-11, the owner: « un ou deux composants réutilisables, le même visuel au final »): one bar
+    /* THE TOP BAR (06-11, the owner: "un ou deux composants reutilisables, le meme visuel au final"): one bar
        atop every page of the right-hand pane -- a conversation, a room, their settings, Assets, Access, Settings,
        the deck, a new conversation. The same height, padding, type and places everywhere:
-         [fold «] [‹ back, main: a narrow screen's] [dot] [title / its one small line under it] .... [actions] [‹ Back, sub]
+         [fold "] [‹ back, main: a narrow screen's] [dot] [title / its one small line under it] .... [actions] [‹ Back, sub]
        variant  'main': a conversation or a room (its views: tabs, its gear); 'sub': a page (a way back, last).
-       fold     true (a new « button, `onFold`) or the page's own element; null: none.
+       fold     true (a new "button, `onFold`) or the page's own element; null: none.
        back     { element?, id?, label, said? } (`said`: the page's key for its words, kept on the label).
        state    { id?, state?, label? } (a dot drawn here) or the page's own element; null: no state, no dot.
        title    words, or the page's element (its id kept); `sub`: words or elements, one line under it.
@@ -411,7 +411,7 @@
 
     /* ---------- WHILE IT LOADS (14-11): no area grows when what it shows arrives ----------
        Bone: a quiet bar where a figure, a line or a chart will be, sized by the page's style (`cls`) or `w`/`h`;
-       it shimmers slowly (still under reduced motion). Never a figure made up meanwhile (no « 0 % »).
+       it shimmers slowly (still under reduced motion). Never a figure made up meanwhile (no "0 %").
        loading(box, true, key): the box says it is busy, and keeps the height it had the last time it was read on
        this device (`key`: a size only, never a figure). loading(box, false, key): it lets go of that height,
        remembers the new one, and what it shows fades in -- only when it was waiting (a refresh does not blink). */
@@ -441,7 +441,7 @@
 
     /* AN ASSET'S SIGN, by its kind: the icon set's name (Lucide, icons.js), or '' for one drawn here (a binder).
        A live link (a connexion) takes the sign of what it links (a mailbox, a calendar); `acces`, any other. */
-    const ASSET_ICONS = { folder: 'folder', git: 'git-branch', mailbox: 'mail', agenda: 'calendar', contacts: 'user', secret: 'key-round', list: '', group: '', acces: 'link', give: 'plus', send: 'arrow-up', demandes: 'arrow-up', timers: '', box: 'mic', device: 'smartphone', conversation: 'message-square' };
+    const ASSET_ICONS = { folder: 'folder', git: 'git-branch', mailbox: 'mail', agenda: 'calendar', contacts: 'user', secret: 'key-round', list: '', page: 'monitor', group: '', acces: 'link', give: 'plus', send: 'arrow-up', demandes: 'arrow-up', timers: '', box: 'mic', device: 'smartphone', conversation: 'message-square' };
     const ASSET_KINDS = Object.keys(ASSET_ICONS);
     /* A binder, a group of assets: the set has no such sign, so each is drawn here, in its style (was app.js listIcon;
        a group, the layers of the Assets menu and the map). */
@@ -470,6 +470,7 @@
         none: { tone: 'n', badge: 'None', pick: 'None', hint: 'Not given' },
         read: { tone: 'r', badge: 'Reads', pick: 'Read', hint: 'Reads only' },
         write: { tone: 'w', badge: 'Writes', pick: 'Write', hint: 'Reads and writes' },
+        show: { tone: 'w', badge: 'Shows', pick: 'Show', hint: 'Its AI fills the screen' },
         use: { tone: 'x', badge: 'Uses', pick: 'Use', hint: 'Handed to its tool, never shown' },
         watch: { tone: 'x', badge: 'Watches', pick: 'Watch', hint: 'Reads only' },
         propose: { tone: 'x', badge: 'Proposes', pick: 'Propose', hint: 'Asks you before each action' },
@@ -489,13 +490,16 @@
         mailbox: { conversation: ['none', 'read'] },
         secret: { conversation: ['none', 'use'] },
         list: { conversation: ['none', 'read', 'write'] },
+        page: { conversation: ['none', 'show'] },
         connexion: { conversation: ['none', 'watch', 'propose', 'frame', 'free'] },
+        /* An online folder (Nextcloud / WebDAV): Read and Write with your OK -- Tether's watch and propose. */
+        online: { conversation: ['none', 'watch', 'propose'] },
         /* An external MCP server (Tether's mcp target): the same levels, said by what they let its tools do. */
         mcp: { conversation: ['none', 'watch', 'propose', 'free', 'frame'] },
     };
     const HOLDERS = ['conversation'];
     /* The table's key of an asset: a live link is a connexion, whatever it links; else its kind. */
-    const rightsKey = (a) => (a?.target?.kind === 'mcp' ? 'mcp' : a?.live || a?.target ? 'connexion' : a?.kind ?? '');
+    const rightsKey = (a) => (a?.target?.kind === 'mcp' ? 'mcp' : a?.target?.kind === 'files' ? 'online' : a?.live || a?.target ? 'connexion' : a?.kind ?? '');
     const rightsFor = (key, holder = 'conversation') => [...(RIGHTS[key]?.[HOLDERS.includes(holder) ? holder : 'conversation'] ?? [])];
     /* The level a new grant starts at, where it is not the lightest (16-11): an MCP server's actions each asked. */
     const FIRST_LEVEL = { mcp: 'propose' };
@@ -528,7 +532,11 @@
         free: { pick: 'All', badge: 'All', hint: 'Every tool; deletes still asked' },
         frame: { pick: 'Custom', badge: 'Custom', hint: 'Your choice for each kind of tool' },
     };
-    const wordOf = (key, level, form) => (key === 'mcp' && MCP_WORDS[level] ? say(`set-rt-mcp-${form === 'badge' ? '' : `${form}-`}${level}`, MCP_WORDS[level][form] ?? MCP_WORDS[level].pick) : rightWord(level, form));
+    /* An online folder says Read and Write with your OK (no other folder waits for one). */
+    const ONLINE = { watch: 'read', propose: 'write' };
+    /* Its write level waits for a person's OK before each change (Tether's propose): the OK is in the badge, the pick and the hover. */
+    const ONLINE_OK = { pick: 'Write with your OK', badge: 'Write with your OK', hint: 'Each change waits for your OK' };
+    const wordOf = (key, level, form) => (key === 'online' && ONLINE[level] ? (level === 'propose' ? say(`set-rt-online-ok${form === 'hint' ? '-hint' : form === 'badge' ? '-badge' : ''}`, ONLINE_OK[form] ?? ONLINE_OK.pick) : rightWord(ONLINE[level], form)) : key === 'mcp' && MCP_WORDS[level] ? say(`set-rt-mcp-${form === 'badge' ? '' : `${form}-`}${level}`, MCP_WORDS[level][form] ?? MCP_WORDS[level].pick) : rightWord(level, form));
 
     /* A RIGHT, READ: a small pill, its tone by what it lets do. `level`, or `value` as kept (with its `key`, `holder`). */
     function RightsBadge(opts = {}) {
@@ -593,7 +601,7 @@
         return { shown: shown.map((m) => ({ name: m.name, kind: m.kind ?? 'ai', ...(m.host ? { host: true } : {}) })), more: all.length - shown.length, names: all.map((m) => m.name) };
     }
     /* The stack, drawn in `button` (the page's own, its id and listeners kept) or a new one; `onOpen` on a click.
-       `label`: what a click opens (« Members »), said with the names. */
+       `label`: what a click opens ("Members"), said with the names. */
     function MemberStack(members = [], { max = 3, label = '', button = null, onOpen = null } = {}) {
         const model = memberStackModel(members, { max });
         const b = button ?? node('button'); b.type = 'button';
@@ -692,7 +700,7 @@
     const scopeOf = (scope) => (String(scope ?? 'all').startsWith('conversation:') ? 'conversation' : 'all');
     function assetListModel({ items = [], groups = [], scope = 'all', by = '', query = '', folded = [], kinds = [] } = {}) {
         const canGroup = scopeOf(scope) === 'all';
-        /* « + New » and « Give… »: the menu's and a conversation's tab's alike. */
+        /* "+ New" and "Give…": the menu's and a conversation's tab's alike. */
         const canNew = true; const canGive = true;
         const view = canGroup && (by === 'group' || (by !== 'type' && groups.length > 0)) ? 'group' : 'type';
         const q = String(query ?? '').trim().toLowerCase();
@@ -773,9 +781,9 @@
     }
 
     /* GIVE… (07-11, assets step 4): ONE LIST of what a conversation has not been given yet (the same AssetList, by type),
-       searched; one chosen, its right below it (the kind's levels, without « None »: the lightest first pressed), then
-       « Give ». A new asset below the list (`newAsset`, the page's NewAsset): made there, it is given at the end.
-       Taking a right back is « None » in its own panel (AccessList): the asset stays in Assets.
+       searched; one chosen, its right below it (the kind's levels, without "None": the lightest first pressed), then
+       "Give". A new asset below the list (`newAsset`, the page's NewAsset): made there, it is given at the end.
+       Taking a right back is "None" in its own panel (AccessList): the asset stays in Assets.
 
        assetPickModel: the rows placed, no page needed (tested alone).
          items  [cards] every asset         given   [keys] what the conversation has        query, kinds  as AssetList's */
@@ -798,7 +806,7 @@
             const key = rightsKey(a);
             const levels = rightsFor(key).filter((l) => l !== 'none');
             if (!levels.length) return null;
-            /* An MCP server is given at « All with approval » first (16-11, the owner's choice): each action asked. */
+            /* An MCP server is given at "All with approval" first (16-11, the owner's choice): each action asked. */
             let level = levels.includes(FIRST_LEVEL[key]) ? FIRST_LEVEL[key] : levels[0];
             const bar = node('div', 'kit-aspick-give');
             const pick = Segmented({ options: levels.map((l) => ({ value: l, label: wordOf(key, l, 'pick') })), value: level, label: say('set-acc-what', 'What {who} may do with {name}').replace('{who}', w.who ?? '').replace('{name}', a.name ?? ''), onChange: (l) => { level = l; } });
@@ -859,7 +867,7 @@
     /* The list drawn from its model. `onChange(row, level, stored)` sets one right (the picker waits on it); `kind`, the
        asset's own kind (a calendar's levels say what they mean); `actions`, more gestures under it.
        Its old handles kept for the pages' tests: .as-chapter .as-add, .as-users, .as-picker, .given-row[data-conversation]. */
-    /* `title`: '' draws no head (the page has its own); `give`: false, no « + Give to… ». */
+    /* `title`: '' draws no head (the page has its own); `give`: false, no "+ Give to…". */
     function AccessList(model, { key = '', kind = '', name = '', levels = null, onChange = () => {}, actions = [], title, give: giving = true } = {}) {
         const box = node('section', 'kit-access');
         const head = node('div', 'as-chapter kit-access-head');
@@ -881,7 +889,7 @@
             const nm = node('span', 'kit-access-name', r.name);
             const sub = r.sub ?? '';
             if (sub) nm.append(node('small', '', sub));
-            /* A group's row given in part: what it has of it, each member with its right (nothing hidden behind « 2 of 3 »). */
+            /* A group's row given in part: what it has of it, each member with its right (nothing hidden behind "2 of 3"). */
             if (r.parts?.length) {
                 const has = node('span', 'kit-access-parts');
                 for (const p of r.parts) { const it = node('span', 'kit-access-part'); it.append(node('span', '', p.name), RightsBadge({ key: p.key, level: p.level })); has.append(it); }
@@ -916,8 +924,8 @@
     }
 
     /* A GROUP OF ASSETS (05-11, assets step 5): only a label its members carry (server groups.mjs); a right stays stored
-       asset by asset. « Give the group » is a shortcut: the level chosen for a conversation is given to
-       every member that takes it, « None » takes it from every member; a member whose kind cannot take it is skipped,
+       asset by asset. "Give the group" is a shortcut: the level chosen for a conversation is given to
+       every member that takes it, "None" takes it from every member; a member whose kind cannot take it is skipped,
        and said once. A calendar's, contacts' Read is Watch, Write is Propose (RIGHT_SAME, as their own picker says).
        Members: the page's items (rightsKey reads them); `current`: { [member key]: level } for one holder. */
     const sameOf = (m) => (rightsKey(m) === 'connexion' ? RIGHT_SAME[m.kind] ?? null : null);
@@ -930,7 +938,7 @@
         const as = same ? Object.keys(same).find((k) => same[k] === level) : null;
         return as && own.includes(as) ? as : null;
     }
-    /* The levels a group offers a holder: every level one of its members takes, in the table's order, « None » first.
+    /* The levels a group offers a holder: every level one of its members takes, in the table's order, "None" first.
        A calendar's Watch, Propose are not offered again beside Read, Write (the same for it). */
     function groupLevels(members = [], holder = 'conversation') {
         const own = new Set((members ?? []).flatMap((m) => rightsFor(rightsKey(m), holder)));
@@ -967,8 +975,8 @@
         }
         return { give, skip };
     }
-    /* Said once, under the group's « Who has it »: « 2 skipped: Secret, Use only ». */
-    const KIND_WORDS = { folder: 'Folder', git: 'Repository', mailbox: 'Mailbox', agenda: 'Calendar', contacts: 'Contacts', secret: 'Secret', list: 'Binder', acces: 'Access' };
+    /* Said once, under the group's "Who has it": "2 skipped: Secret, Use only". */
+    const KIND_WORDS = { folder: 'Folder', git: 'Repository', mailbox: 'Mailbox', agenda: 'Calendar', contacts: 'Contacts', secret: 'Secret', list: 'Binder', page: 'Screen', acces: 'Access' };
     function skippedSaid(skip = []) {
         const n = skip.reduce((a, x) => a + x.n, 0);
         if (!n) return '';
@@ -980,12 +988,12 @@
         return say(n === 1 ? 'set-group-skipped-1' : 'set-group-skipped-n', n === 1 ? '1 skipped: {why}' : '{n} skipped: {why}').replace('{n}', String(n)).replace('{why}', why);
     }
 
-    /* AN ASSET'S GROUP, as a chip on its head (« Home ▾ »): no group, a group, or « New group… » -- made in place, then
+    /* AN ASSET'S GROUP, as a chip on its head ("Home ▾"): no group, a group, or "New group…" -- made in place, then
        the asset placed in it. `onPlace(id | null)`; `onMake(label)` (a promise; false or a throw: the name stays to fix). */
     function GroupChip({ groups = [], value = '', name = '', onPlace = () => {}, onMake = () => {} } = {}) {
         const box = node('span', 'kit-groupchip');
         const sel = node('select', 'kit-groupchip-sel');
-        /* Where it is SORTED in the list (#431: never to be taken for its access group, set in « Who has access »). */
+        /* Where it is SORTED in the list (#431: never to be taken for its access group, set in "Who has access"). */
         sel.setAttribute('aria-label', say('set-group-of', 'Where {name} is sorted in the list').replace('{name}', name));
         const opt = (v, text) => { const o = node('option', '', text); o.value = v; sel.append(o); return o; };
         opt('', say('set-as-not-sorted', 'Not sorted'));

@@ -1,5 +1,5 @@
-/* THE SENTENCES A THREAD SHOWS, in the person's language (#717, 21-12): « Its work folder had come loose... » and
-   « See what takes room » came in English in a French screen. Every line this server puts in a thread about its machine
+/* THE SENTENCES A THREAD SHOWS, in the person's language (#717, 21-12): "Its work folder had come loose..." and
+   "See what takes room" came in English in a French screen. Every line this server puts in a thread about its machine
    is a word of the dictionary (server/linewords.mjs), with its French, its fills, short; none is written out in English
    where the line is made. */
 import { test } from 'node:test';

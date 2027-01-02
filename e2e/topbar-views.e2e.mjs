@@ -1,9 +1,9 @@
-/* THE TOP BAR OF A CONVERSATION (25-12, variant A): one visible button, « Chat », and « ⋯ » that opens a menu --
+/* THE TOP BAR OF A CONVERSATION (25-12, variant A): one visible button, "Chat", and "⋯" that opens a menu --
    Terminal, Assets (with its count), Binders (once given one), then a rule and Settings.
-   Two retouches: (1) the main button is always « Chat » (lit in the chat, one touch brings the chat back from any view,
-   no cross), and the menu marks the view shown (aria-current); (2) the dot of « ⋯ » carries only what waits for the
+   Two retouches: (1) the main button is always "Chat" (lit in the chat, one touch brings the chat back from any view,
+   no cross), and the menu marks the view shown (aria-current); (2) the dot of "⋯" carries only what waits for the
    person (binders to approve, a secret near its expiry), never the count of assets, which is in the menu.
-   Droits: no Terminal line for a member given the chat alone; no « ⋯ » when the menu has nothing. */
+   Droits: no Terminal line for a member given the chat alone; no "⋯" when the menu has nothing. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP, openView, hasView, viewOn } from './bench.mjs';
@@ -24,7 +24,7 @@ test('the bar of a conversation: Chat and a menu; the place shown when a view is
         const where = phone ? 'phone' : 'computer';
         await openView(page, 'chat');
         await me.until(`the chat (${where})`, async () => shown(page, '#simple'));
-        /* One main button and « ⋯ »: the other views are not on the bar. */
+        /* One main button and "⋯": the other views are not on the bar. */
         assert.equal(await shown(page, '#view-chat'), true, `Chat on the bar (${where})`);
         assert.equal(await shown(page, '#views-more'), true, `« ⋯ » on the bar (${where})`);
         for (const hidden of ['#view-terminal', '#view-assets', '#folders']) assert.equal(await shown(page, hidden), false, `${hidden} is in the menu, not on the bar (${where})`);
@@ -38,14 +38,14 @@ test('the bar of a conversation: Chat and a menu; the place shown when a view is
         assert.equal(await shown(page, '#views-menu'), true, 'the menu opens');
         const order = await page.locator('#views-menu').evaluate((m) => [...m.children].filter((e) => !e.hidden).map((e) => (e.tagName === 'HR' ? '---' : e.id)));
         assert.deepEqual(order, ['view-terminal', 'view-assets', 'tags-toggle', '---', 'folders'], `the menu's lines (${where})`);
-        /* The count of assets is in its line, never on « ⋯ ». */
+        /* The count of assets is in its line, never on "⋯". */
         await page.evaluate(() => { document.getElementById('assets-count').textContent = '32'; });
         assert.equal(await shown(page, '#view-assets .count'), true, 'the 32 is in the menu');
         assert.equal(await shown(page, '#views-more .count'), false, 'and not on « ⋯ »');
         /* The menu lines are touchable. */
         const box = await page.locator('#view-terminal').boundingBox();
         assert.ok(box.height >= 40, `a line of the menu is ${box.height}px high`);
-        /* Escape closes it, focus back on « ⋯ ». */
+        /* Escape closes it, focus back on "⋯". */
         await page.keyboard.press('Escape');
         assert.equal(await shown(page, '#views-menu'), false, 'Escape closes the menu');
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'views-more', 'focus back on « ⋯ »');
@@ -86,7 +86,7 @@ test('the bar of a conversation: Chat and a menu; the place shown when a view is
             await me.until(`chat after ${view} (${where})`, async () => (await main(page)).pressed === 'true');
         }
         assert.equal(await hasView(page, 'terminal'), true);
-        /* Nothing in the menu: no « ⋯ ». */
+        /* Nothing in the menu: no "⋯". */
         await page.evaluate(() => { for (const id of ['view-terminal', 'view-assets', 'view-lists', 'folders']) document.getElementById(id).hidden = true; document.getElementById('tags-toggle').style.display = 'none'; });
         await me.until(`no « ⋯ » when its menu is empty (${where})`, async () => !(await shown(page, '#views-more')));
         await page.evaluate(() => { for (const id of ['view-terminal', 'view-assets', 'folders']) document.getElementById(id).hidden = false; document.getElementById('tags-toggle').style.display = ''; });

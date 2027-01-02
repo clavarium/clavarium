@@ -200,7 +200,7 @@ export function withoutOldSetting(record) {
 /* WHAT TO DO about a refused automatic sending, said after it in the chat;
    by the reason #once is given (its first word when not listed whole). */
 const TODO = Object.freeze({
-    /* 07-11: where it is set, said (the owner asked « on configure ça où ? »). */
+    /* 07-11: where it is set, said (the owner asked "on configure ca ou ?"). */
     cap: 'Raise the cap in this conversation: Assets, the repository, Automatic sending, « Sendings an hour ». Or send it from the review.',
     create: 'Make the branch on the remote, send it from the review, or let this conversation create branches.',
     'checks-failed': 'The agent was told; see the checks in the review.',
@@ -227,6 +227,13 @@ export const CHECK_KEEP_MS = 60_000;
    again (join), so a long push never outruns the proxy. The push itself is
    already bounded (PUSH_MS); a finished send is kept this long for the asking. */
 export const SENDING_WAIT_MS = 20_000;
+/* A wait a page asks for, kept between 0 and the ceiling: anything that is no number is the ceiling. The comparison is
+   what bounds it (a timer never takes a duration from outside as it is). */
+export function waitOf(value, ceiling) {
+    if (!Number.isFinite(value)) return ceiling;
+    if (value <= 0) return 0;
+    return value < ceiling ? value : ceiling;
+}
 export const SENDING_KEEP_MS = 60_000;
 
 export class GitKeeper {
@@ -532,7 +539,7 @@ export class GitKeeper {
             entry = made;
         }
         const run = entry.run;
-        const ms = Number.isFinite(wait) ? Math.max(0, Math.min(wait, CHECK_WAIT_MS)) : CHECK_WAIT_MS;
+        const ms = waitOf(wait, CHECK_WAIT_MS);
         let timer;
         const pending = new Promise((ok) => { timer = setTimeout(() => ok({ status: 'running', head: seen.head, branch: seen.branch, target: seen.target }), ms); });
         try { return await Promise.race([run, pending]); } finally { clearTimeout(timer); }
@@ -603,7 +610,7 @@ export class GitKeeper {
                 .finally(() => { made.done = true; setTimeout(() => { if (this.#sending.get(key) === made) this.#sending.delete(key); }, SENDING_KEEP_MS).unref?.(); });
             entry = made; this.#sending.set(key, made);
         }
-        const ms = Number.isFinite(body?.wait) ? Math.max(0, Math.min(body.wait, SENDING_WAIT_MS)) : SENDING_WAIT_MS;
+        const ms = waitOf(body?.wait, SENDING_WAIT_MS);
         await Promise.race([entry.run, new Promise((res) => { setTimeout(res, ms).unref?.(); })]);
         if (!entry.done) return { status: 'sending' };
         if (entry.error) throw entry.error;

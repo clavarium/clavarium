@@ -50,7 +50,7 @@ test('the block editor, pictured on three screens, light and dark', { skip: SKIP
             await me.page.waitForTimeout(200);
             await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-demande.png`) });
             await me.page.keyboard.press('Escape');
-            /* batch 3: the « ＋ » under the block opened; the table written in its cells */
+            /* batch 3: the "＋" under the block opened; the table written in its cells */
             await me.page.locator('.fb-plus .fb-plus-btn').click();
             await me.page.waitForTimeout(200);
             await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-plus.png`) });

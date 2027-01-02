@@ -74,20 +74,26 @@ const title = (kind, to) => {
 };
 
 /* A path of this site: it starts with one "/", has no blank, control or encoded control character
-   (the browser drops a tab: "/\t/evil.example" would become "//evil.example"), and resolves here. */
-const sameSite = (back) => {
-    if (typeof back !== 'string' || !/^\/(?![/\\])/.test(back)) return false;
-    if (/[\s\u0000-\u001f\u007f]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(back)) return false;
-    try { return new URL(back, 'http://x.invalid').origin === 'http://x.invalid'; } catch { return false; }
+   (the browser drops a tab: "/\t/evil.example" would become "//evil.example"), and resolves to this very origin.
+   What is returned is rebuilt from the resolved address (path, query, hash), never the text it was given;
+   a path that resolves to "//host" (as "/.//host" does) is no path of this site. */
+const pathOf = (back, origin) => {
+    if (typeof back !== 'string' || !/^\/(?![/\\])/.test(back)) return null;
+    if (/[\s\u0000-\u001f\u007f]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(back)) return null;
+    let url;
+    try { url = new URL(back, origin); } catch { return null; }
+    if (url.origin !== origin) return null;
+    const path = url.pathname + url.search + url.hash;
+    return /^\/(?![/\\])/.test(path) ? path : null;
 };
 
 /* WHERE IT GOES BACK TO: the page it replaced (?back=, on this site only), else the address
    it was served at (the edge's), else the start (this page asked for by its own name). */
-const backTo = (back, pathname, search) => {
-    if (sameSite(back)) return back;
+const backTo = (back, pathname, search, origin) => {
+    const asked = pathOf(back, origin);
+    if (asked) return asked;
     if (pathname === '/maintenance.html') return '/';
-    const here = pathname + (search ?? '');
-    return sameSite(here) ? here : '/';
+    return pathOf(pathname + (search ?? ''), origin) ?? '/';
 };
 
 /* Only in a browser: the tests read the three functions above, and nothing starts. */
@@ -98,7 +104,7 @@ if (typeof document !== 'undefined') {
     let seenDown = false;
     /* Something small the server answers without effort. */
     const ask = '/manifest.webmanifest';
-    const go = () => location.replace(backTo(q.get('back'), location.pathname, location.search));
+    const go = () => location.replace(backTo(q.get('back'), location.pathname, location.search, location.origin));
     document.getElementById('title').textContent = title(kind, q.get('to'));
     document.getElementById('reload').addEventListener('click', go);
     const look = async () => {

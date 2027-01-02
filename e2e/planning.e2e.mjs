@@ -1,8 +1,8 @@
-/* THE MEAL PLANNING (#715, phase 2), the whole way a person goes: « on dîne à 20 h » -- the AI makes the planning with its
+/* THE MEAL PLANNING (#715, phase 2), the whole way a person goes: "on dine a 20 h" -- the AI makes the planning with its
    tools (tether mcp timers plan_start, in the conversation's own terminal), the page shows its steps with their hours and what
    is left, the server starts each step's timer by itself at its hour (its clock simulated: a minute is a blink), the box rings
-   and says « Maintenant : ... » (a simulated one), a delay moves the next ones and the hour of the meal, « Fait » ends a step,
-   « Annuler » forgets it. Desktop, tablet and phone, light and dark.
+   and says "Maintenant : ..." (a simulated one), a delay moves the next ones and the hour of the meal, "Fait" ends a step,
+   "Annuler" forgets it. Desktop, tablet and phone, light and dark.
    CLAVARIUM_SHOTS: its pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

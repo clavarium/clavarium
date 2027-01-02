@@ -420,7 +420,7 @@ test('its work folder almost full (#618/#642): said in words, no card of the ser
 });
 
 /* QUIET (#710, 21-12, the owner): a level its person is called at is said calmly, in the reader's words (the title just
-   « Machine »); the AI settling it is ONE calm line with both numbers, when its person was never called for it. */
+   "Machine"); the AI settling it is ONE calm line with both numbers, when its person was never called for it. */
 test('a machine short, lasting or nearly full: one calm line in the reader\'s words; settled by its AI: one line with both numbers, once (#710)', async (t) => {
     const b = bench(t);
     b.world.clock = Date.now();
@@ -431,7 +431,7 @@ test('a machine short, lasting or nearly full: one calm line in the reader\'s wo
     const shown = { state: 'Running', level: 'warn', problems: [{ level: 'warn', kind: 'disk', key: 'disk:/', text: 'Its disk is 91% full: 700 MB left of 8000 MB.', say }] };
     b.talk.machine('helper', shown); b.talk.machine('helper', shown);
     assert.deepEqual(sys().map((l) => [l.event, l.text, l.brief, l.level]), [['machine-problem', say, { k: 'health-title', t: 'Machine' }, 'needs-you']]);
-    /* Its person was called: the way back says « room again » (one line), and the settling after it adds none. */
+    /* Its person was called: the way back says "room again" (one line), and the settling after it adds none. */
     b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
     assert.deepEqual(sys().at(-1).text, { k: 'health-gone-disk', t: 'Its disk has room again.' });
     const before = sys().length;
@@ -452,7 +452,7 @@ test('a machine short, lasting or nearly full: one calm line in the reader\'s wo
     assert.deepEqual([sys().at(-1).level, sys().at(-1).tone, sys().at(-1).brief], ['needs-you', 'bad', { k: 'line-brief-disk', t: 'Disk almost full' }]);
 });
 
-/* #717 (21-12): « Disque à 85 % » stayed on the thread, orange, with its buttons, while the disk was at 74 %: the line that
+/* #717 (21-12): "Disque a 85 %" stayed on the thread, orange, with its buttons, while the disk was at 74 %: the line that
    follows says where it stands, with both numbers, in the reader's words -- and the one it closes is no longer an alert. */
 test('a problem its person was told of that goes away: the line that follows says both numbers, once (#717)', async (t) => {
     const b = bench(t);
@@ -1013,7 +1013,7 @@ test('topics: the list of conversations learns when each OPEN topic last heard f
 });
 
 /* THE SUMMARY OF A CLOSED TOPIC (#751, phase 3): this server never summarises -- it asks its AI, which writes
-   /work/sujets/<name>/resume.md; the server only files and shows it; no file, « no summary ». */
+   /work/sujets/<name>/resume.md; the server only files and shows it; no file, "no summary". */
 test('topics: closing one asks its AI, once, for ten lines in sujets/<name>/resume.md; the file, when it is there, is read back; none: null', async (t) => {
     const b = await bench(t);
     await b.talk.set('helper', true);
@@ -1054,7 +1054,7 @@ test('topics: « new time » opens a new subject (its name and the date) with th
     await assert.rejects(b.talk.topicAgain('helper', { from: 'nothing' }), (e) => e.status === 404);
 });
 
-/* RETAG (25-12): the AI files a message of the person under a topic; the owner puts it back in « All » with one touch. */
+/* RETAG (25-12): the AI files a message of the person under a topic; the owner puts it back in "All" with one touch. */
 test('retag: Parley that knows it is told by its version (0.17.129 and after); older ones are not', () => {
     assert.equal(retagKnown('0.17.128'), false);
     assert.equal(retagKnown('0.16.200'), false);
@@ -1093,7 +1093,7 @@ test('retag: a Parley that does not know it refuses (nothing written: its host w
 });
 
 /* Only where the installed Parley knows retag (0.17.129 and after): the chat hands the filed message with `topic` and
-   `topicBy: 'ai'`, the words unchanged; the event is no message; « Put back » takes it out of the topic; a read `since` hands it again. */
+   `topicBy: 'ai'`, the words unchanged; the event is no message; "Put back" takes it out of the topic; a read `since` hands it again. */
 test('retag, with the host that knows it: the thread carries topic + topicBy, put back clears it, since hands it again', { skip: !retagKnown(parleyVersion()) }, async (t) => {
     const b = bench(t);
     await b.talk.set('helper', true);
@@ -1113,7 +1113,7 @@ test('retag, with the host that knows it: the thread carries topic + topicBy, pu
     assert.deepEqual([back.text, back.topic, back.topicBy], ['the invoice of March is wrong', undefined, undefined]);
 });
 
-/* THE « CLOSED » SECTION OF THE PICKER shows only the topics closed less than a week ago (25-12): the server dates the
+/* THE "CLOSED" SECTION OF THE PICKER shows only the topics closed less than a week ago (25-12): the server dates the
    closing (closedAt), and says `old` of a topic closed longer ago, by its own clock (injected here). A topic closed
    before the date existed has none: it is shown, nothing disappears by mistake. */
 test('topics: closing dates the topic; the list says which closed ones are old (a week), by the injected clock; undated ones are not old', async (t) => {

@@ -39,7 +39,7 @@ test('a secret handed to the tool is a variable of the tool after it restarts, a
     await me.type('echo "after=[$MODEL_KEY]"');
     await me.sees('after=[sk-not-shown-again]');
 
-    /* « None » in its own panel: no longer handed, said; it stays in Assets. */
+    /* "None" in its own panel: no longer handed, said; it stays in Assets. */
     await me.access('MODEL_KEY', 'None');
     assert.match(await me.page.locator('#cassets-note').textContent(), /MODEL_KEY: no longer handed from its next start/);
     assert.deepEqual((await me.api('/api/secrets')).body.find((x) => x.name === 'MODEL_KEY').conversations, []);

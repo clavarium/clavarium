@@ -46,7 +46,7 @@ const TOOLS = readTools(JSON.stringify([
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* THE BAR OF A CONVERSATION (25-12, variant A): « Chat » and « ⋯ »; Terminal, Assets, Binders and Settings are the menu's
+/* THE BAR OF A CONVERSATION (25-12, variant A): "Chat" and "⋯"; Terminal, Assets, Binders and Settings are the menu's
    lines (#view-terminal, #view-assets, #view-lists, #folders keep their ids). One way to open a view, for every test:
    'chat' | 'terminal' | 'assets' | 'lists' | 'folders' (its settings). */
 const VIEW_IDS = { chat: 'view-chat', terminal: 'view-terminal', assets: 'view-assets', lists: 'view-lists', folders: 'folders', settings: 'folders' };
@@ -74,7 +74,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arrivalEveryMs, microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, beforeSend, welcome = false, dataFiles = {}, boxOrigin, healthNow, timersNow, timersEveryMs, timersPollMs, ringGraceMs, boxSpeak, homeEnv = {} } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arrivalEveryMs, microphone, hears = () => 'said out loud', showScrollbars = false, mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, beforeSend, welcome = false, dataFiles = {}, boxOrigin, healthNow, timersNow, timersEveryMs, timersPollMs, ringGraceMs, boxSpeak, homeEnv = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -163,10 +163,14 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
     });
     const origin = `http://127.0.0.1:${server.address().port}`;
     /* `microphone`: a WAV file the browser will hear as its microphone. */
-    const browser = await playwright.chromium.launch(microphone ? { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`] } : {});
+    const browser = await playwright.chromium.launch({ ...(microphone ? { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`] } : {}), /* a headless browser hides its scroll bars: a test of a bar that comes and goes needs them */ ...(showScrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}) });
     const contexts = [];
     t.after(async () => {
         await browser.close();
+        /* A conversation whose machine is still starting (a slow or loaded computer: the start outlasts the test) writes its
+           steps in the folder as they happen: the server is closed, and the folder removed, only when none is starting. */
+        const starting = async () => { try { return (await (await fetch(`${origin}/api/conversations`)).json()).some((c) => c.phase === 'building' || c.phase === 'restarting' || c.progress); } catch { return false; } };
+        for (let end = Date.now() + 30_000; Date.now() < end && await starting();) await new Promise((r) => setTimeout(r, 100));
         server.closeAllConnections?.(); server.close(); engine.close();
         for (const line of tmuxSockets()) if (line.startsWith(`e2e-${id}-`)) tmuxDown(line);
         /* A program the closed server started and that still runs (a clone or a fetch through the stand-in
@@ -219,9 +223,9 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
         };
         const api = (path, body) => page.evaluate(async ([p, b]) => { const r = await fetch(p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json().catch(() => null) }; }, [path, body]);
         /* Creates a conversation from the page, as a person does, and waits for its terminal. Its chat is on from
-           the start, as in the product (02-11); `chat: false` unticks it in « More »: its terminal only. */
+           the start, as in the product (02-11); `chat: false` unticks it in "More": its terminal only. */
         async function create(name, tool = 'Shell', { onDisk = false, chat = true } = {}) {
-            /* « + » is in the list: opened again first if a place folded it. */
+            /* "+" is in the list: opened again first if a place folded it. */
             await unfold();
             await page.locator('#new').click();
             await page.fill('#newconv-name', name);
@@ -231,13 +235,13 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
             await page.locator('#newconv-create').click();
             await until(`${name} is live`, async () => (await state()) === 'live', 30_000);
             await sees(tool === 'Shell' ? 'ready>' : 'other>');
-            /* « + » folds the list now (14-11), as any pick that changes the right pane: open again, as tests found it. */
+            /* "+" folds the list now (14-11), as any pick that changes the right pane: open again, as tests found it. */
             await unfold();
             await fullSize(name);
         }
         /* THE LIST OPENED AGAIN, if a pick folded it (14-11, foldOnOpen in app.js: Settings, Assets, Access, New,
            the server gauge fold it on a wide screen unless it is pinned). The menu at the bottom left folds with it,
-           so a test that clicks a second place first opens it, as a person does with « » ». Its button may be
+           so a test that clicks a second place first opens it, as a person does with """. Its button may be
            out of sight (a place has its own, .fold-here, which clicks it): it is clicked as they do. */
         async function unfold() {
             const folding = await page.evaluate(() => {
@@ -303,7 +307,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
             await until(`${name} is opened`, async () => (await page.locator('#assets-detail h2').innerText().catch(() => '')).includes(name));
             return page.locator('#assets-detail');
         }
-        /* Out of the Assets place, back where it was opened from (07-11: its bar has no « ‹ Conversations » of its own;
+        /* Out of the Assets place, back where it was opened from (07-11: its bar has no "‹ Conversations" of its own;
            Back, as a person's browser or phone does). */
         async function leaveAssets() {
             for (let i = 0; i < 6 && await page.locator('#assets').isVisible(); i++) {
@@ -334,7 +338,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
             await until(`the files of ${name}`, async () => await page.locator('#cassets-detail #files').isVisible());
         }
         /* What the conversation shown may do with it, set in its Assets tab (07-11, assets step 4): 'Read', 'Write', 'Use',
-           or 'None' ('Off' says the same). Had already: its own row's picker; else « + Give… », the row, its right, « Give ».
+           or 'None' ('Off' says the same). Had already: its own row's picker; else "+ Give…", the row, its right, "Give".
            Then back to the tab it was on. */
         async function access(name, level) {
             const want = level === 'Off' ? 'None' : level;
@@ -361,7 +365,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
             for (let i = 0; i < 4 && await page.locator('#cassets').isVisible(); i++) { await page.goBack(); await page.waitForTimeout(150); }
             await until('back from its Assets tab', async () => !(await page.locator('#cassets').isVisible()));
         }
-        /* A repository of the conversation shown, its review: its Assets tab, the repository, « Open the review ». */
+        /* A repository of the conversation shown, its review: its Assets tab, the repository, "Open the review". */
         async function review(name) {
             if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             const row = page.locator(`#cassets-rows .as-row[data-asset="git:${name}"]`);

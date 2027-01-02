@@ -1,4 +1,4 @@
-/* "MÉSANGE" STARTS DICTATION (web/wake-core.js): the box's own rule (the mean of the last 5 outputs over 0.94),
+/* "MESANGE" STARTS DICTATION (web/wake-core.js): the box's own rule (the mean of the last 5 outputs over 0.94),
    when the page listens (option, sight, dictation), that the option off loads nothing, and the detector itself --
    the box's front end and model in WebAssembly (web/wake/) -- on two clips, one saying the word. */
 import { test } from 'node:test';

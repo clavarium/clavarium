@@ -37,7 +37,7 @@ export const REOPEN_AFTER_MS = 1000;
 /* THE SCREENS OF A CHANNEL CLOSED (16-12, found on the owner's tablet): a channel is closed and opened again -- a
    repair asked by one screen, a channel reopened while another screen came, the newest of two openings kept. Its
    screens were dropped without a word: still connected, they never had a byte again, and after a while their page
-   asked for a repair (refused to a member: « This is for administrators »). Now they are carried to the next
+   asked for a repair (refused to a member: "This is for administrators"). Now they are carried to the next
    opening of that terminal (told ready, redrawn); none within CARRY_MS, they are closed with CLOSE_AGAIN and their
    page comes back by itself. */
 export const CARRY_MS = 15_000;
@@ -100,7 +100,7 @@ export const sameOrigin = makeOriginCheck();
 const BY_ITSELF = /\x1b\[[IO]|\x1b\[\??[>=]?[\d;]*c|\x1b\[\d+;\d+R|\x1b\][\d;]*(?:rgb:[0-9a-fA-F/]+)?(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
 export const byHand = (typed) => String(typed ?? '').replace(BY_ITSELF, '').length > 0;
 
-export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false, carryMs = CARRY_MS, pingMs = PING_MS }) {
+export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false, carryMs = CARRY_MS, pingMs = PING_MS, onCut = () => {} }) {
     const sockets = new WebSocketServer({ noServer: true });
     /* Every screen at a conversation's terminal, open or still waiting for it (seats.mjs). */
     const viewers = new Viewers();
@@ -425,7 +425,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     const pinging = setInterval(() => {
         for (const name of new Set([...live.keys(), ...carried.keys(), ...opening.keys()])) for (const viewer of viewers.of(name)) {
             if (viewer.readyState !== 1 || typeof viewer.ping !== 'function') continue;
-            if (viewer.alive === false) { viewer.terminate?.(); continue; }
+            if (viewer.alive === false) { try { onCut(name); } catch { /* told, nothing more */ } viewer.terminate?.(); continue; }
             viewer.alive = false;
             try { viewer.ping(); } catch { /* closing */ }
         }

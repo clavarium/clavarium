@@ -215,7 +215,7 @@ export class Capacity {
         const set = this.reserve();
         const all = this.#conversations.list();
         const records = new Map(all.map((c) => [`clv-${c.name}`, c]));
-        /* A shared machine (#221) is no conversation's own: named, with who lives in it (14-11: it showed as « another machine »). */
+        /* A shared machine (#221) is no conversation's own: named, with who lives in it (14-11: it showed as "another machine"). */
         const shared = new Map();
         for (const c of all) if (c.sharedMachine) { const s = shared.get(`clv-${c.sharedMachine}`) ?? { shared: c.sharedMachine, who: [], sizeMb: c.machineMb ?? null }; s.who.push(c.title ?? c.name); shared.set(`clv-${c.sharedMachine}`, s); }
         const machines = room.machines.map((m) => {

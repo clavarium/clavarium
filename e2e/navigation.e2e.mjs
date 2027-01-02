@@ -72,8 +72,8 @@ async function walk(t, { phone }) {
         }
     };
     const inChat = async () => (await pressed('#view-chat')) && await shown('#simple');
-    /* On a wide screen the list folds when a conversation, Settings, Assets, Access or « + » is opened (foldOnOpen, 14-11):
-       « » » brings it back, as a person would (bench.mjs unfold). */
+    /* On a wide screen the list folds when a conversation, Settings, Assets, Access or "+" is opened (foldOnOpen, 14-11):
+       """ brings it back, as a person would (bench.mjs unfold). */
     const listOut = () => me.unfold();
     const openCoder = async () => {
         await listOut();
@@ -250,7 +250,7 @@ async function walk(t, { phone }) {
     const onMap = async () => (await shown('#access-map')) && !(await shown('#voice-boxes')) && !(await shown('#newconv')) && !(await shown('#assets'));
     for (const [kind, title, word, opened] of [
         ['conversation', 'Conversations', 'New conversation', () => shown('#newconv')],
-        ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 11],
+        ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 12],
     ]) {
         if (phone) await page.locator('#ab-tabs button', { hasText: title }).click();
         const plus = page.locator(`#access-board [data-add="${kind}"] >> visible=true`);
@@ -264,7 +264,7 @@ async function walk(t, { phone }) {
     await until('the form of a new folder', () => shown('#folder-box'));
     await page.goBack();
     await until('Back: the map', onMap);
-    /* An asset of the Assets page: no « Share with a device » any more (15-12). */
+    /* An asset of the Assets page: no "Share with a device" any more (15-12). */
     await listOut();
     await page.locator('#nav-assets').click();
     await page.locator('#assets-rows .as-row[data-asset="folder:notes"]').click();

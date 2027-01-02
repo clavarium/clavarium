@@ -669,6 +669,18 @@
  },
  {
   "method": "POST",
+  "path": "/api/tether/rename-target"
+ },
+ {
+  "method": "GET",
+  "path": "/api/tether/files-download?target=&path="
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/files-list"
+ },
+ {
+  "method": "POST",
   "path": "/api/tether/ssh-add"
  },
  {

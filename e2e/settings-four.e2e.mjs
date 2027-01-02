@@ -1,5 +1,5 @@
 /* SETTINGS IN FOUR TABS (19-12, first-glance audit, simplification 3): Settings open on the essential -- General,
-   This device, Sharing & access, Advanced --; the gauges, the version, the Wi-Fi and « Restart… » are one discreet
+   This device, Sharing & access, Advanced --; the gauges, the version, the Wi-Fi and "Restart…" are one discreet
    line atop Advanced. Every chapter of before is still reached, by its tab, by its link, by the search; a member sees
    the same page, filtered: This device alone. On a computer, a tablet and a phone, light and dark, in French.
    SHOTS=dir: the screens, for the owner to see. */
@@ -36,7 +36,7 @@ test('Settings in four tabs: the essential first, the gauges one line in Advance
             assert.equal(await p.locator('#settings').getAttribute('data-tab'), 'general');
             /* Every tab in sight, none scrolled out of the screen (a phone: two rows of two). */
             for (const box of await p.locator('#settings-nav button[data-group]:visible').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth, t: b.textContent }; }))) assert.ok(box.l >= 0 && box.r <= box.w + 0.5, `${at}: ${box.t} in sight`);
-            /* No gauge, no version, no « Redémarrer… » on General. */
+            /* No gauge, no version, no "Redemarrer…" on General. */
             assert.equal(await p.locator('#settings-hand').isVisible(), false, `${at}: no gauge on General`);
             assert.equal(await p.locator('#hand-restart').isVisible(), false);
             await me.until(`${at}: Features`, async () => (await p.locator('#settings-features').innerText().catch(() => '')).length > 20, 20_000);
@@ -49,7 +49,7 @@ test('Settings in four tabs: the essential first, the gauges one line in Advance
                 const seen = await p.locator('#settings details.chapter:visible').evaluateAll((all) => all.map((d) => d.dataset.chapter));
                 assert.deepEqual(seen.filter((c) => !['s-usage', 's-wake', 's-apikeys'].includes(c)), chapters, `${at}: ${key}`);
             }
-            /* Advanced: the gauges, the version, the Wi-Fi's place, « Redémarrer… » -- one discreet line, first. */
+            /* Advanced: the gauges, the version, the Wi-Fi's place, "Redemarrer…" -- one discreet line, first. */
             await me.until(`${at}: the line at hand`, async () => p.locator('#settings-hand').isVisible() && /\d+ %/.test(await p.locator('#settings-tiles').innerText()), 20_000);
             assert.equal(await p.locator('#hand-restart').isVisible(), true);
             const hand = await p.locator('#settings-hand').boundingBox();
@@ -64,10 +64,10 @@ test('Settings in four tabs: the essential first, the gauges one line in Advance
                 await p.locator('#settings-nav button[data-group="advanced"]').click();
                 await p.locator('#settings-tiles .tile').first().click();
                 await me.until('Resources opened', async () => p.locator('#settings-server-top').evaluate((d) => d.open));
-                /* « Chercher une mise à jour » of the line: Updates opened. */
+                /* "Chercher une mise a jour" of the line: Updates opened. */
                 await p.locator('#hand-check').click();
                 await me.until('Updates opened', async () => p.locator('#settings-updates-top').evaluate((d) => d.open));
-                /* From General, the search finds a setting of Advanced (« Réserve »), and the gauge's chapter. */
+                /* From General, the search finds a setting of Advanced ("Reserve"), and the gauge's chapter. */
                 await p.locator('#settings-nav button[data-group="general"]').click();
                 await p.locator('#settings .settings-search').fill('wi-fi');
                 await me.until('the search finds the network', async () => p.locator('#settings-wifi-top').isVisible());
@@ -82,7 +82,7 @@ test('Settings in four tabs: the essential first, the gauges one line in Advance
             await context.close();
         }
     }
-    /* A tab kept by a device before the four (« Diagnostics »): the one that holds its chapters now. */
+    /* A tab kept by a device before the four ("Diagnostics"): the one that holds its chapters now. */
     const old = await b.browser.newContext({ viewport: { width: 1200, height: 760 }, extraHTTPHeaders: { 'x-forwarded-email': OWNER } });
     await old.addInitScript(() => { try { if (!sessionStorage.getItem('once')) { localStorage.setItem('clavarium-tab-settings', 'diagnostics'); sessionStorage.setItem('once', '1'); } } catch { /* */ } });
     const back = await b.person({ context: old, at: '/?open=settings' });

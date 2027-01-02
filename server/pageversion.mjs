@@ -1,9 +1,9 @@
-/* A PAGE'S VERSION NUMBER (06-12, #453, the owner's choice « C »): written in the page itself, a tag nobody sees,
+/* A PAGE'S VERSION NUMBER (06-12, #453, the owner's choice "C"): written in the page itself, a tag nobody sees,
  *
  *     <meta name="version" content="7">
  *
  * so that it goes with the file wherever it is copied or downloaded. Annotepage files a request to the AI as
- * « corrected in version 7 », and moves it to the history once the page is at 7 or more.
+ * "corrected in version 7", and moves it to the history once the page is at 7 or more.
  *
  *   - its AI raises it when it corrects a request (it says so in what it is told), and says that number;
  *   - this server raises it when a PERSON saves the page (Page mode, its blocks, a box copied or moved): one more than

@@ -1,7 +1,7 @@
 /* SETTINGS IN FOUR TABS (19-12, first-glance audit, simplification 3): General, This device, Sharing & access,
    Advanced. Moved, never removed: every chapter of before is still there, in one of the four; what led to one (a
-   feature's « set it here », the line at hand, a tab kept on a device) still lands on it. The gauges, the version,
-   the Wi-Fi and « Restart… » are one discreet line atop Advanced, no longer above the tabs. */
+   feature's "set it here", the line at hand, a tab kept on a device) still lands on it. The gauges, the version,
+   the Wi-Fi and "Restart…" are one discreet line atop Advanced, no longer above the tabs. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

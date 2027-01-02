@@ -1,5 +1,5 @@
-/* A LIST ITS AI OFFERS, WHOEVER LOOKS (19-12, the operator on préprod: an administrator in a family member's
-   conversation saw « Classeur introuvable » on the card its AI offered, under "the list now opens on the family
+/* A LIST ITS AI OFFERS, WHOEVER LOOKS (19-12, the operator on preprod: an administrator in a family member's
+   conversation saw "Classeur introuvable" on the card its AI offered, under "the list now opens on the family
    tree" -- the Lists tab of that conversation showing that list fine). The chip sees exactly what the Lists tab
    sees: its name, how many cards, and it opens -- plain, on a card, or in a view, the family tree (/tree) included,
    a view Binder 0.1.72 gives a People list. For the administrator in the member's conversation, the member in its
@@ -17,7 +17,7 @@ test('a list its AI offers shows its count and opens, the family tree too: admin
     const b = await bench(t, { operators: [ADMIN, DAD], members: [DAD] });
     const admin = await b.person({ as: ADMIN });
     const dad = await b.person({ as: DAD });
-    /* The member's own conversation, a People list given to it (as on préprod: "main Dad", Classeur des proches; a member
+    /* The member's own conversation, a People list given to it (as on preprod: "main Dad", Classeur des proches; a member
        makes no list by hand: its AI, or an administrator, does). */
     assert.equal((await admin.api(`/api/operators/${encodeURIComponent(DAD)}/quota`, { mb: 4096, diskGb: 40, cpus: 2 })).status, 200);
     const made = await dad.api('/api/conversations', { title: 'dad-main', tool: 'shell' });
@@ -54,8 +54,8 @@ test('a list its AI offers shows its count and opens, the family tree too: admin
         await me.until(`${who}: counted`, async () => /\d/.test(await sub(0)) && /\d/.test(await sub(1)), 20_000).catch(() => {});
         for (const i of [0, 1]) assert.match(await sub(i), new RegExp(`^${count} `), `${who}, chip ${i}: « ${await sub(i)} »`);
         /* Opened on the family tree: that list alone, its Relations view. */
-        /* Tapped as a person does; a machine the bench cannot build for the member (its work folder « could not be shown
-           in the machine ») keeps its notice over the page: there, the chip's own tap. */
+        /* Tapped as a person does; a machine the bench cannot build for the member (its work folder "could not be shown
+           in the machine") keeps its notice over the page: there, the chip's own tap. */
         if (await page.locator('#notice').isVisible().catch(() => false)) await chips.nth(0).dispatchEvent('click');
         else await chips.nth(0).click();
         await me.until(`${who}: the list in the window`, async () => (await page.locator('#preview-body .binder-seg [data-view="tree"][aria-pressed="true"]').count()) === 1, 20_000);

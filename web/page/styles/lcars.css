@@ -1,0 +1,79 @@
+/* STYLE: lcars (a starship control room). Rounded elbows, flat colour bars, pill buttons, numbered codes, condensed
+ * capitals. Inspired by the look of 1990s ship consoles; nothing copied. Pure CSS: the numbers and bars are drawn
+ * from the empty .pg-deco / .pg-code elements. */
+:root[data-style="lcars"] {
+  --pg-c1: #ff9900; --pg-c2: #ffcc99; --pg-c3: #cc99cc; --pg-c4: #9999ff; --pg-c5: #ff9966; --pg-c6: #cc6666;
+  --bg: #05070d; --text: #ffcc99; --accent: #ff9900; --calm: #9999ff; --important: #ff9900; --alert: #cc6666; --border: #ff9900;
+  --font: "Antonio", "Oswald", "Arial Narrow", "Liberation Sans Narrow", "Roboto Condensed", Impact, system-ui, sans-serif;
+  --pg-bg: #000000; --pg-ink: #ffcc99; --pg-dim: #cc99cc; --pg-panel: #1a1020;
+  --pg-head-bg: #9999ff; --pg-head-ink: #000000; --pg-head-dim: #1a1030;
+  --pg-tab-bg: #cc99cc; --pg-tab-ink: #000000; --pg-tab-on-bg: #ff9900; --pg-tab-on-ink: #000000;
+  --pg-sig-ink: #000000; --pg-public-bg: #ffcc99; --pg-public-ink: #000000;
+  --pg-radius: .3rem; --pg-gap: .4rem;
+  --segments: repeating-linear-gradient(90deg,#000 0 .45em,transparent .45em .6em);
+  /* buttons in the frames: a mauve pill, round at one end (the tabs and the active one are orange) */
+  --button: #cc99cc; --button-text: #000000; --button-radius: 1.6em .3em .3em 1.6em;
+  text-transform: uppercase; letter-spacing: .02em;
+}
+:root[data-style="lcars"] body { text-transform: uppercase; }
+:root[data-style="lcars"] #pg { gap: .25rem; padding: .3rem; }
+
+/* the top bar: thin, no solid block: a fine line in lavender with a rounded elbow on its left end; the title, the state, the time
+ * and the gear sit on the black. No stripe of segments under it (it carried no information). */
+:root[data-style="lcars"] { --bar-touch: 44px; }
+:root[data-style="lcars"] #pg-head {
+  min-height: var(--bar-touch); background: transparent; color: var(--pg-ink); padding: 0 .2rem 0 1.4rem;
+  box-shadow: inset .2rem .2rem 0 0 var(--pg-c4); border-radius: 1.6rem 0 0 0;
+}
+:root[data-style="lcars"] #pg-title { font-size: 1.35rem; letter-spacing: 0; color: var(--pg-c4); }
+:root[data-style="lcars"] .pg-deco-a { display: none; }
+:root[data-style="lcars"] #pg-clock { color: var(--pg-ink); font-weight: 700; }
+:root[data-style="lcars"] #pg-status { color: var(--pg-dim); }
+:root[data-style="lcars"] #pg-status[data-link="retry"] { color: var(--pg-warn, var(--important)); text-decoration: underline; }
+:root[data-style="lcars"] #pg-menu-btn { background: var(--pg-c4); color: var(--pg-head-ink); border-radius: 1.4rem .3rem .3rem 1.4rem; }
+:root[data-style="lcars"] #pg-menu-btn[aria-expanded="true"] { background: var(--pg-c1); }
+
+/* landscape: the block sits at the bottom left, its elbow on the lower left, the line under it */
+@media (orientation: landscape) {
+  :root[data-style="lcars"] #pg-head { box-shadow: inset .2rem -.2rem 0 0 var(--pg-c4); border-radius: 0 0 0 1.6rem; padding: .2rem .3rem .2rem 1rem; }
+  :root[data-style="lcars"] #pg-menu-btn { margin-left: 0; border-radius: 1.4rem .3rem .3rem 1.4rem; }
+  :root[data-style="lcars"][data-template="tabs"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { border: .15rem solid var(--pg-c4); }
+}
+/* the drop-down button: an outlined pill, not a solid bar; the list keeps a lavender edge */
+:root[data-style="lcars"] #pg-tabs-pick { background: transparent; color: var(--pg-ink); box-shadow: inset 0 0 0 .15rem var(--pg-c1); border-radius: 1.6rem .25rem .25rem 1.6rem; padding-left: 1.2rem; }
+:root[data-style="lcars"][data-template="tabs"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { border: .15rem solid var(--pg-c4); }
+
+/* tabs: rounded pills, each its own colour */
+:root[data-style="lcars"] #pg-tabs button { border-radius: 1.6rem .25rem .25rem 1.6rem; justify-content: space-between; padding: 0 1rem 0 1.4rem; font-size: 1.1rem; }
+:root[data-style="lcars"] #pg-tabs button:nth-child(6n+1) { --pg-tab-bg: var(--pg-c3); }
+:root[data-style="lcars"] #pg-tabs button:nth-child(6n+2) { --pg-tab-bg: var(--pg-c5); }
+:root[data-style="lcars"] #pg-tabs button:nth-child(6n+3) { --pg-tab-bg: var(--pg-c4); }
+:root[data-style="lcars"] #pg-tabs button:nth-child(6n+4) { --pg-tab-bg: var(--pg-c2); }
+:root[data-style="lcars"] #pg-tabs button:nth-child(6n+5) { --pg-tab-bg: var(--pg-c6); }
+:root[data-style="lcars"] #pg-tabs button:nth-child(6n) { --pg-tab-bg: var(--pg-c1); }
+:root[data-style="lcars"] #pg-tabs button[data-on="true"] .pg-tab-label { text-decoration: underline; text-decoration-thickness: .12em; text-underline-offset: .2em; }
+:root[data-style="lcars"] #pg-tabs button[data-on="true"] { background: var(--pg-tab-on-bg); outline: .18rem solid var(--pg-ink); outline-offset: -.18rem; }
+
+/* the stage: a frame with one rounded corner, like the elbow of a console */
+:root[data-style="lcars"] .pg-frame { border: .2rem solid var(--pg-c1); border-radius: .25rem .25rem .25rem 1.8rem; }
+:root[data-style="lcars"] .pg-frame:nth-child(4n+2) { border-color: var(--pg-c4); }
+:root[data-style="lcars"] .pg-frame:nth-child(4n+3) { border-color: var(--pg-c3); }
+:root[data-style="lcars"] .pg-frame:nth-child(4n) { border-color: var(--pg-c5); }
+:root[data-style="lcars"] .pg-frame-name { color: var(--pg-c1); background: var(--pg-bg); }
+
+/* the bottom bar: the signal, with a rounded end */
+:root[data-style="lcars"] #pg-signal { border-radius: .3rem .3rem 1.8rem .3rem; padding-right: 1.6rem; font-size: 1.15rem; }
+:root[data-style="lcars"] .pg-deco-c { display: block; flex: none; width: 3rem; height: .9rem; border-radius: .45rem; background: var(--pg-sig-ink); opacity: .55; }
+:root[data-style="lcars"] #pg-signal[data-level="urgent"] { animation: pg-lcars-alert 1.6s steps(2) infinite; }
+@keyframes pg-lcars-alert { 50% { opacity: .55; } }
+
+/* wide screens with tabs: the column under the elbow (page.css puts it there) */
+@media (min-width: 700px) {
+  :root[data-style="lcars"][data-template="tabs"] #pg-tabs button:first-child { border-top-left-radius: 2.6rem; }
+}
+/* a slimmer column than the common one: pills with a shorter elbow and less padding */
+@media (min-width: 1000px) {
+  :root[data-style="lcars"][data-template="tabs"]:not([data-bar="hidden"]) #pg { grid-template-columns: minmax(8rem, 10rem) minmax(0, 1fr); }
+  :root[data-style="lcars"] #pg-tabs button { padding: 0 .5rem 0 .9rem; font-size: 1rem; gap: .4em; }
+}
+}

@@ -22,7 +22,7 @@
  * the card), and where a person owns it, the owner's devices are told once
  * (alerts.mjs). A card may also carry a lead time (remindBefore days): then it
  * is told once that many days ahead too -- "Dans 7 jours : ...", the due itself
- * staying "Échéance : ...". Binder keeps what it gave, so a restart says
+ * staying "Echeance : ...". Binder keeps what it gave, so a restart says
  * nothing again; a due date or a lead moved says it again when its time comes.
  */
 import { mkdirSync, lstatSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';
@@ -78,7 +78,7 @@ export class Binders {
     }
     /* The moments come since the last look: told to who owns them, once each.
        The lead reminder (kind due-soon) leads with "Dans N jours", the due itself
-       with "Échéance"; both short, high level, the card in the event's data. */
+       with "Echeance"; both short, high level, the card in the event's data. */
     remind() {
         const told = [];
         for (const { kind, days, record: r, list: l } of this.#keeper.due()) {
@@ -186,7 +186,7 @@ export class Binders {
     people(identity = '') {
         if (this.#scoped) return this.#scoped;
         /* Who signed in, as the store names their ownership ('me' resolves to this). The matrix
-           colours a card "à moi" by matching this, so the page is told which entry is the viewer. */
+           colours a card "a moi" by matching this, so the page is told which entry is the viewer. */
         const meId = `person:${identity || 'owner'}`;
         const persons = (this.#team?.list?.() ?? []).map((o) => ({ id: `person:${String(o.email ?? o.id ?? '').toLowerCase()}`, kind: 'person', name: String(o.email ?? o.id ?? '') })).filter((p) => p.name);
         if (!persons.length) persons.push({ id: meId, kind: 'person', name: identity || 'Owner' });

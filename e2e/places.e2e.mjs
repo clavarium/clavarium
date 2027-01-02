@@ -39,13 +39,13 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is peo
     await me.chapter('s-backup');
     for (const id of ['#flows-export', '#flows-import']) assert.equal(await page.locator(id).isVisible(), true, id);
     await page.locator('#settings-close').click();
-    /* From a conversation: its own Assets, and « Give… » -- the one picker (07-11: Settings › Access is one line to it). */
+    /* From a conversation: its own Assets, and "Give…" -- the one picker (07-11: Settings › Access is one line to it). */
     await openView(page, 'assets');
     await me.until('its own Assets', async () => (await page.locator('#cassets').isVisible()) && (await viewOn(page, 'assets')));
     await page.locator('#cassets-attach').click();
     await me.until('the picker', async () => page.locator('#cassets-detail .kit-aspick').isVisible());
     assert.equal(await page.locator('#access-assets-here').count(), 0, 'one way to give');
-    assert.equal(await page.locator('#cassets-detail .kit-aspick .kit-newasset .as-kinds button').count(), 11, 'or a new one, of every kind (a voice box, an MCP server, a machine, a browser too)');
+    assert.equal(await page.locator('#cassets-detail .kit-aspick .kit-newasset .as-kinds button').count(), 12, 'or a new one, of every kind (a voice box, an MCP server, a machine, a browser, an interactive display too)');
     await page.locator('#cassets-detail .kit-aspick-row[data-name="seeds"]').click();
     await page.locator('#cassets-detail .kit-aspick-give .kit-aspick-go').click();
     await me.until('seeds is read by garden', async () => (await me.api('/api/conversations')).body[0].resources.some((r) => r.name === 'seeds' && r.access === 'read'));

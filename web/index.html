@@ -297,7 +297,7 @@
             <!-- WHEN ITS MACHINE IS SHORT (server/healthreact.mjs): you are told either way. -->
             <form id="react-box" autocomplete="off">
             <div class="panel-top"><b>When its machine is short of room or memory</b></div>
-            <label class="check"><input type="checkbox" id="react-on"> <span id="react-on-label">Also tell its agent</span></label>
+            <label class="check"><input type="checkbox" id="react-on" checked> <span id="react-on-label">Also tell its agent</span></label>
             <input id="react-message" maxlength="500" spellcheck="false" aria-label="What its agent is told ({problem}: what was found)">
             <input id="react-command" maxlength="500" spellcheck="false" placeholder="a command, run in its machine: rm -rf ~/.cache/*" aria-label="The command run in its machine" hidden>
             <p class="hint" id="react-hint">You are told either way.</p>
@@ -821,7 +821,7 @@
         <p id="salon-read-only" class="hint salon-read-only" data-said="set-room-read-only" hidden>Read only</p>
       </div>
       <!-- A ROOM'S SETTINGS (07-11, charte-reglages): the chapters of every settings page, folding; a row = its name and
-           a short line on the left, one control on the right; each change saved at once (a new room: « Create » at the end). -->
+           a short line on the left, one control on the right; each change saved at once (a new room: "Create" at the end). -->
       <div id="salon-new" class="sheet as-place" hidden>
         <div class="panel-top"><b id="salon-new-title">New room</b><span class="hint salon-saved" id="salon-new-status" role="status"></span><button type="button" id="salon-new-close" class="as-link place-back">&lsaquo; Back</button></div>
         <div class="nc-body">
@@ -875,6 +875,32 @@
         </div>
         <div id="assets-forms" hidden>
           <div id="folder-box" class="as-form" data-kind="folder"><h3>New folder</h3>
+        <label id="folder-where-label" data-said="fd-where">Where?</label>
+        <div id="folder-where" class="parley-seg parley-seg-wrap kit-seg" role="group" aria-labelledby="folder-where-label">
+          <button type="button" data-where="local" aria-pressed="true" data-said="fd-local">This machine</button>
+          <button type="button" data-where="nextcloud" aria-pressed="false" data-said="fd-nc">Nextcloud / WebDAV</button>
+          <button type="button" data-where="microsoft" aria-pressed="false">Microsoft</button>
+          <button type="button" data-where="google" aria-pressed="false">Google</button>
+        </div>
+        <!-- Microsoft or Google: the accounts already signed in with Files, then their drives (the connection form's own step). -->
+        <div id="folder-online" hidden>
+          <p id="folder-online-said" class="hint" role="status"></p>
+          <div id="folder-online-list" class="folder-accounts"></div>
+        </div>
+        <form id="folder-nc" autocomplete="off" hidden>
+          <label for="folder-nc-name" data-said="set-name">Name</label>
+          <input id="folder-nc-name" maxlength="120" placeholder="Documents" spellcheck="false" autocomplete="off">
+          <label for="folder-nc-server" data-said="fd-address">Address</label>
+          <input id="folder-nc-server" type="url" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="https://cloud.example.com" required>
+          <label for="folder-nc-user" data-said="fd-user">Username</label>
+          <input id="folder-nc-user" spellcheck="false" autocapitalize="off" autocomplete="off" required>
+          <label for="folder-nc-password" data-said="fd-password">App password</label>
+          <input id="folder-nc-password" type="password" autocomplete="new-password" required>
+          <small class="hint" data-said="fd-password-hint">Not your usual password.</small>
+          <label for="folder-nc-start" data-said="fd-start">Start folder (optional)</label>
+          <input id="folder-nc-start" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/Shared/Clients">
+          <div class="row"><button type="submit" class="primary" id="folder-nc-create" data-said="set-x-create">Create</button></div>
+        </form>
         <form id="folder-new" autocomplete="off">
           <label for="folder-name">New folder</label>
           <div class="row"><input id="folder-name" maxlength="32" pattern="[a-z]([a-z0-9-]{0,30}[a-z0-9])?" title="Lower-case letters, digits and hyphens; starts with a letter, does not end with a hyphen" placeholder="reports" spellcheck="false" autocapitalize="none" required>
@@ -1751,7 +1777,7 @@
 <script src="/accessboard.js"></script>
 <div id="jobs" class="jobs-pop" role="dialog" aria-label="Under way" hidden></div>
 <!-- COPY OR MOVE (#221, 14-11): a two-screen wizard over the page -- what and where, then what it does. Confirmed,
-     it closes at once and the job goes on in « under way »; its end said by the toast below. -->
+     it closes at once and the job goes on in "under way"; its end said by the toast below. -->
 <dialog id="cm" aria-labelledby="cm-title">
   <div class="cm-head"><div class="mascot cm-sheep" id="cm-sheep" aria-hidden="true"></div><h2 id="cm-title"></h2></div>
   <div id="cm-choose">
@@ -1784,10 +1810,11 @@
     <div class="cm-acts"><button type="button" id="cm-back" data-said="set-cm-back">Back</button><button type="button" class="primary" id="cm-go"></button></div>
   </div>
 </dialog>
-<!-- A COPY'S END (14-11): one line under the top bar, « Open it » or « See why ». -->
+<!-- A COPY'S END (14-11): one line under the top bar, "Open it" or "See why". -->
 <div id="cm-toast" class="cm-toast" role="status" hidden><span id="cm-toast-text"></span><button type="button" id="cm-toast-go" class="primary"></button><button type="button" id="cm-toast-close" class="quiet" aria-label="Close">×</button></div>
 <script src="/machinesize.js"></script>
 <script src="/features.js"></script>
+<script src="/pages-ui.js"></script>
 <script src="/vendor/parley-kit.js"></script>
 <script src="/kit.js"></script>
 <script src="/desk.js"></script>

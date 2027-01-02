@@ -1,4 +1,4 @@
-/* "MÉSANGE" STARTS DICTATION, the pure half: the voice box's own rule (clavarium-gambeli main/mww.cc), and when
+/* "MESANGE" STARTS DICTATION, the pure half: the voice box's own rule (clavarium-gambeli main/mww.cc), and when
    the page listens for the word. The detector itself (the box's front end and model, in WebAssembly) is in
    web/wake/, built by tools/wake-wasm; voice.js gives it the microphone. Nothing is sent anywhere: the word is
    heard in the page, and only the dictation it starts sends what follows. */
@@ -6,16 +6,16 @@
    on the transcript (Parley's endOf: the comparison, in any language), or this long a quiet. The end words are a
    setting of the device (Settings > This device > Voice); with none, its page's language says them. */
 export const WAKE_NAME = 'Mésange';
-/* THE WORD IS CHOSEN FROM A LIST (19-12, #540, the owner): « Mésange » (the box's own model) by default, or a word
+/* THE WORD IS CHOSEN FROM A LIST (19-12, #540, the owner): "Mesange" (the box's own model) by default, or a word
    much better known -- the microWakeWord models of ESPHome (github.com/esphome/micro-wake-word-models, models/v2,
    Apache-2.0: web/wake/LICENSE-models), trained on far more voices. Same detector, same rule; each its own cutoff
-   (its manifest's, never under Mésange's 0.94 -- raised so for a TV, 16-12). A setting of this device; the voice box
+   (its manifest's, never under Mesange's 0.94 -- raised so for a TV, 16-12). A setting of this device; the voice box
    keeps its own. Measured on synthetic voices (19-12): the English ones say them best; with a French accent, Okay Nabu
    and Alexa are heard, Hey Jarvis and Hey Mycroft hardly. */
 export const WAKE_WORDS = Object.freeze([
     { id: 'mesange', name: 'Mésange', model: 'wake.tflite', cutoff: 0.94 },
     { id: 'okay_nabu', name: 'Okay Nabu', model: 'okay_nabu.tflite', cutoff: 0.97 },
-    { id: 'alexa', name: 'Alexa', model: 'alexa.tflite', cutoff: 0.94 },   /* its manifest says 0.9: raised to Mésange's 0.94 (a Mésange heard as « Alexa » at 0.925, 19-12) */
+    { id: 'alexa', name: 'Alexa', model: 'alexa.tflite', cutoff: 0.94 },   /* its manifest says 0.9: raised to Mesange's 0.94 (a Mesange heard as "Alexa" at 0.925, 19-12) */
     { id: 'hey_jarvis', name: 'Hey Jarvis', model: 'hey_jarvis.tflite', cutoff: 0.97 },
     { id: 'hey_mycroft', name: 'Hey Mycroft', model: 'hey_mycroft.tflite', cutoff: 0.95 },
 ].map(Object.freeze));
@@ -31,7 +31,7 @@ export function endWordsOf(setting, fallback = END_WORDS.en) {
     const text = setting === null || setting === undefined ? String(fallback ?? '') : String(setting);
     return text.split(/[,，、;]/u).map((w) => w.trim().replace(/\s+/gu, ' ')).filter(Boolean);
 }
-/* What ends it, as said: each end word, and the same after the wake word ("Mésange, envoie"). */
+/* What ends it, as said: each end word, and the same after the wake word ("Mesange, envoie"). */
 export function endPhrases(words, name = WAKE_NAME) {
     return [...words.map((w) => `${name} ${w}`), ...words];
 }

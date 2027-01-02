@@ -279,7 +279,7 @@ test('a channel reopened by itself takes every screen along: both still receive,
     phone.close(); tablet.close();
 });
 
-/* THE SCREENS OF A CHANNEL CLOSED (16-12, the owner's tablet: « This is for administrators », too often with two
+/* THE SCREENS OF A CHANNEL CLOSED (16-12, the owner's tablet: "This is for administrators", too often with two
    screens or a network that blinks): its screens were dropped without a word. */
 test('a terminal repaired for one screen (closed, opened again) takes every screen along: both told ready, both receive, both type', async (t) => {
     const b = await bench(t);
@@ -353,6 +353,21 @@ test('a screen gone without a word (no answer to its ping) is let go alone; the 
     /* A terminal's own answer (not typed by hand) from the one still there: taken. */
     tablet.send(Buffer.from('\x1b[I'));
     await b.until(() => term.written.includes('\x1b[I'));
+    tablet.close();
+});
+
+test('a screen cut for want of a pong is told to onCut, one call each; a screen that answers is not', async (t) => {
+    const cut = [];
+    const b = await bench(t, { pingMs: 60, onCut: (name) => cut.push(name) });
+    const phone = b.open('c=demo&cols=40&rows=20', undefined, { autoPong: false });
+    await once(phone, 'open');
+    const tablet = b.open('c=demo&cols=120&rows=40');
+    await once(tablet, 'open');
+    await b.until(() => phone.readyState === 3);
+    assert.deepEqual(cut, ['demo']);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(tablet.readyState, 1);
+    assert.deepEqual(cut, ['demo'], 'only the one without a pong');
     tablet.close();
 });
 

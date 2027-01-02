@@ -1,0 +1,261 @@
+/* THE INTERACTIVE DISPLAY: structure, templates and touch rules, the same for every style. A style (styles/<name>.css) sets the
+ * palette as custom properties and draws its decoration; no colour is written in this file, only var().
+ *
+ * The theme the frames read: --bg --text --accent --font --calm --important --alert --border (the page hands them to
+ * each frame). The shell's own: --pg-bg --pg-ink --pg-dim --pg-panel --pg-head-bg --pg-head-ink --pg-tab-bg --pg-tab-ink
+ * --pg-tab-on-bg --pg-tab-on-ink --pg-sig-ink --pg-public-bg --pg-public-ink --pg-radius --pg-gap --pg-c1..c6.
+ *
+ * Touch: every target is at least 44 px (the bar) or 48 px (the rest); the tab changes on release (page.js). Sizes follow the short side of the
+ * screen, so the same page reads on a 2560x720 strip, a tablet and a phone. */
+
+:root { --touch: max(48px, 2.4rem); --bar-touch: 44px; --radius: var(--pg-radius); --segments: none; }
+/* The look of the buttons inside the frames (page-core.js BUTTON_CSS reads these): a style sets its own in styles/<name>.css. */
+:root { --button: var(--accent); --button-text: var(--bg); --button-radius: var(--pg-radius); --button-clip: none; --button-border: 0; }
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { font-size: calc(clamp(15px, calc(1.4vmin + 11px), 24px) * var(--scale, 1)); -webkit-text-size-adjust: 100%; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--pg-bg); color: var(--pg-ink); font-family: var(--font); line-height: 1.35;
+  overflow: hidden; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+button, input { font: inherit; color: inherit; }
+h1, h2, p { margin: 0; }
+
+/* THE TOP BAR, the same for every style: one line of header (title, state, time, settings) and the tabs, in the room of a single
+ * row. A narrow screen: the tabs are a row that scrolls under the header; a low and narrow one: beside it; 700 px and wider: a column
+ * beside the frame, so the bar costs no height. A style colours and draws; it never moves the bar. Targets of the bar are 44 px. */
+#pg {
+  position: relative; height: 100vh; height: 100dvh; padding: var(--pg-gap);
+  display: flex; flex-direction: column; gap: var(--pg-gap); min-width: 0;
+}
+#pg > * { min-width: 0; }
+#pg-head { position: relative; z-index: 5; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 .7em; min-height: calc(var(--bar-touch) + 2px); padding: 0 .4rem 0 .9rem; background: var(--pg-head-bg); color: var(--pg-head-ink); border-radius: var(--pg-radius); }
+/* the lock alone on a narrow screen (the words stay for a screen reader and as a tooltip), so the title keeps its room */
+#pg-public svg { display: none; }
+@media (max-width: 480px) { #pg-public svg { display: block; } #pg-public-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* one line; only a very large size (200 % on a phone) breaks the bar into two, the title first */
+#pg-title { flex: 1 1 5rem; min-width: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.3; text-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pg-public { flex: none; display: inline-flex; align-items: center; gap: .35em; padding: .1em .65em; border-radius: 99px; background: var(--pg-public-bg); color: var(--pg-public-ink); font-size: .8em; font-weight: 700; text-wrap: nowrap; }
+.pg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); text-wrap: nowrap; }
+#pg-status, #pg-clock { flex: none; font-size: 1em; color: var(--pg-head-dim); font-variant-numeric: tabular-nums; text-wrap: nowrap; }
+#pg-status[data-link="retry"] { color: var(--pg-warn, var(--important)); font-weight: 700; }
+.pg-deco { display: none; }
+
+/* settings: the size and "Hide bar" are folded under one button */
+#pg-menu-btn { flex: none; display: grid; place-items: center; width: var(--bar-touch); height: var(--bar-touch); padding: 0; border: 0; background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; border-radius: var(--pg-radius); cursor: pointer; touch-action: manipulation; }
+#pg-menu-btn[aria-expanded="true"] { background: color-mix(in srgb, currentColor 25%, transparent); }
+#pg-menu { position: absolute; z-index: 6; top: calc(100% + .3rem); right: 0; display: grid; gap: .5rem; min-width: 15rem; padding: .5rem; background: var(--pg-head-bg); color: var(--pg-head-ink); border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: var(--pg-radius); box-shadow: 0 .4rem 1.2rem color-mix(in srgb, var(--pg-ink) 30%, transparent); text-transform: none; letter-spacing: 0; text-shadow: none; }
+/* the size: the person's own - / + on their own screen, as easy to touch as any button */
+#pg-scale { display: flex; align-items: center; gap: .25em; }
+#pg-scale button { flex: 1 1 auto; text-wrap: nowrap; }
+#pg-scale button, #pg-fullscreen { min-height: var(--touch); min-width: var(--touch); padding: 0 .6em; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation; border-radius: var(--pg-radius); font-variant-numeric: tabular-nums; }
+#pg-scale button:disabled { opacity: .75; cursor: default; border-style: dashed; }
+#pg-menu-btn:focus-visible, #pg-scale button:focus-visible, #pg-fullscreen:focus-visible, #pg-bar-show:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
+/* the way back when the bar is hidden: a small handle at the top edge, clear for a few seconds, then faint */
+#pg-bar-show { position: fixed; z-index: 20; top: .25rem; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; gap: .4em; min-width: 4.5rem; height: var(--bar-touch); padding: 0 .8em; font-weight: 700; border: 2px solid var(--pg-head-ink); border-radius: 99px; background: var(--pg-head-bg); color: var(--pg-head-ink); cursor: pointer; touch-action: manipulation; opacity: .4; transition: opacity .6s; }
+#pg-bar-show-word { display: none; text-wrap: nowrap; }
+#pg-bar-show[data-hint="true"] #pg-bar-show-word, #pg-bar-show:focus-visible #pg-bar-show-word { display: inline; }
+#pg-bar-show[data-hint="true"], #pg-bar-show:hover, #pg-bar-show:focus-visible { opacity: 1; }
+:root[data-bar="hidden"] #pg-head, :root[data-bar="hidden"] #pg-tabs { display: none; }
+
+/* tabs */
+#pg-tabs { flex: none; display: flex; flex-wrap: nowrap; gap: var(--pg-gap); min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior: contain; }
+#pg-tabs::-webkit-scrollbar { display: none; }
+#pg-tabs { --fade-s: 0px; --fade-e: 0px; -webkit-mask-image: linear-gradient(90deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(90deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); }
+#pg-tabs[data-start="true"] { --fade-s: 1.6rem; }
+#pg-tabs[data-end="true"] { --fade-e: 1.6rem; }
+#pg-tabs button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .6em;
+  flex: 1 0 auto; min-height: var(--bar-touch); min-width: max(var(--bar-touch), 4.5rem); max-width: 75%; padding: 0 1.1em; border: 0; border-radius: var(--pg-radius);
+  background: var(--pg-tab-bg); color: var(--pg-tab-ink); font-weight: 700; cursor: pointer; touch-action: manipulation;
+}
+#pg-tabs button[data-on="true"] { background: var(--pg-tab-on-bg); color: var(--pg-tab-on-ink); }
+#pg-tabs button[data-hidden="true"] { opacity: .6; }
+#pg-tabs button:focus-visible, #pg-code-form button:focus-visible, #pg-code-input:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
+/* inside the button: the row and the column clip what is drawn outside them */
+#pg-tabs button:focus-visible { outline: .18em solid currentColor; outline-offset: -.3em; }
+.pg-tab-label { line-height: 1.45; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+#pg-tabs button[data-signal]::after { content: ""; width: .75em; height: .75em; border-radius: 50%; background: var(--calm); flex: none; }
+/* a state is never only a colour: circle (info), triangle (attention), square (urgent) */
+#pg-tabs button[data-signal="attention"]::after { background: var(--important); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+#pg-tabs button[data-signal="urgent"]::after { background: var(--alert); border-radius: 0; animation: pg-blink 1.2s steps(2) infinite; }
+
+/* 700 px and wider in portrait: the tabs are a column beside the frame, the header spans the top */
+@media (min-width: 700px) and (orientation: portrait) {
+  :root[data-template="tabs"] #pg { display: grid; grid-template-columns: minmax(6.5rem, 9rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  :root[data-template="tabs"] #pg-head { grid-column: 1 / -1; grid-row: 1; }
+  :root[data-template="tabs"] #pg-tabs { grid-column: 1; grid-row: 2; -webkit-mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); flex-direction: column; overflow-x: hidden; overflow-y: auto; align-content: start; }
+  :root[data-template="tabs"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+  :root[data-template="tabs"] #pg-stage { grid-column: 2; grid-row: 2; }
+  :root[data-template="tabs"] #pg-signal { grid-column: 1 / -1; grid-row: 3; }
+  :root[data-template="tabs"][data-bar="hidden"] #pg { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  :root[data-template="tabs"][data-bar="hidden"] #pg-stage { grid-column: 1; grid-row: 1; }
+  :root[data-template="tabs"][data-bar="hidden"] #pg-signal { grid-row: 2; }
+}
+@media (min-width: 1000px) and (orientation: portrait) { :root[data-template="tabs"] #pg { grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); } }
+/* a wall screen: the bar grows a little so the gear and the words can be read from further away (58 px at 720 high) */
+@media (min-width: 1600px) {
+  :root { --bar-touch: 56px; }
+  #pg-title { font-size: 1.6rem; }
+  #pg-status, #pg-clock { font-size: 1.25em; }
+  #pg-public { font-size: .95em; }
+  #pg-menu-btn svg { width: 30px; height: 30px; }
+}
+/* LANDSCAPE (wider than high): no bar on top, the frame takes the whole height. The title goes (kept for a screen reader); the
+ * state, the time and the settings form one compact block at the bottom left, under the tabs. */
+@media (orientation: landscape) {
+  #pg-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #pg-stage { order: 1; } #pg-signal { order: 2; } #pg-head { order: 3; justify-content: flex-start; padding: .15rem .4rem; gap: .2rem .6em; }
+  #pg-menu { top: auto; bottom: calc(100% + .3rem); right: auto; left: 0; }
+  #pg-status { display: inline-flex; align-items: center; gap: .4em; }
+  #pg-status::before { content: ""; flex: none; width: .7em; height: .7em; border-radius: 50%; background: var(--calm); }
+  #pg-status[data-link="retry"]::before { background: var(--important); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  #pg-menu-btn { margin-left: auto; width: 44px; height: 44px; }
+  #pg-status, #pg-clock { font-size: 1.1em; }
+}
+/* landscape and large (at least 1100 x 500): the tabs are a column on the left and the block sits under them, in the empty corner */
+@media (orientation: landscape) and (min-width: 1100px) and (min-height: 500px) {
+  :root[data-template="tabs"] #pg { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  :root[data-template="tabs"] #pg-tabs { grid-column: 1; grid-row: 1; -webkit-mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); flex-direction: column; overflow-x: hidden; overflow-y: auto; align-content: start; }
+  :root[data-template="tabs"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+  :root[data-template="tabs"] #pg-head { grid-column: 1; grid-row: 2; }
+  :root[data-template="tabs"] #pg-stage { grid-column: 2; grid-row: 1 / span 2; }
+  :root[data-template="tabs"] #pg-signal { grid-column: 1 / -1; grid-row: 3; }
+  :root[data-template="tabs"][data-bar="hidden"] #pg { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  :root[data-template="tabs"][data-bar="hidden"] #pg-stage { grid-column: 1; grid-row: 1; }
+  :root[data-template="tabs"][data-bar="hidden"] #pg-signal { grid-row: 2; }
+}
+/* the tabs as a drop-down list: a button names the active tab, the list opens above it (landscape) or below it (portrait).
+ * Landscape and small or low (the block at the bottom left), or a phone in portrait with more than four tabs. */
+#pg-tabs-pick { display: none; flex: 0 1 auto; min-width: 0; max-width: 100%; align-items: center; justify-content: space-between; gap: .5em; min-height: var(--bar-touch); padding: 0 .9em; border: 0; border-radius: var(--pg-radius); background: var(--pg-tab-on-bg); color: var(--pg-tab-on-ink); font-weight: 700; cursor: pointer; touch-action: manipulation; }
+#pg-tabs-pick::after { content: ""; flex: none; border: .35em solid transparent; border-top-color: currentColor; border-bottom-width: 0; }
+#pg-tabs-pick[aria-expanded="true"]::after { transform: rotate(180deg); }
+#pg-tabs-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+#pg-tabs-pick:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
+@media (orientation: landscape) and (max-width: 1099px), (orientation: landscape) and (max-height: 499px) {
+  :root[data-template="tabs"] #pg-tabs-pick { display: inline-flex; max-width: 55%; }
+  :root[data-template="tabs"] #pg-tabs { display: none; }
+  :root[data-template="tabs"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { display: flex; position: fixed; z-index: 30; left: .4rem; bottom: calc(100dvh - var(--pick-top, 100dvh) + .3rem); width: min(22rem, calc(100vw - .8rem)); max-height: calc(var(--pick-top, 100dvh) - .8rem); flex-direction: column; flex-wrap: nowrap; overflow-x: hidden; overflow-y: auto; padding: .3rem; background: var(--pg-bg); border: 1px solid color-mix(in srgb, var(--pg-ink) 45%, transparent); border-radius: var(--pg-radius); -webkit-mask-image: none; mask-image: none; }
+  :root[data-template="tabs"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+}
+@media (max-width: 699px) and (orientation: portrait) {
+  :root[data-template="tabs"][data-many="true"] #pg-tabs-pick { display: inline-flex; order: 9; flex: 1 0 100%; margin-bottom: .2rem; }
+  :root[data-template="tabs"][data-many="true"] #pg-tabs { display: none; }
+  :root[data-template="tabs"][data-many="true"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { display: flex; position: fixed; z-index: 30; left: .4rem; top: calc(var(--pick-bottom, 0px) + .3rem); width: calc(100vw - .8rem); max-height: calc(100dvh - var(--pick-bottom, 0px) - 1rem); flex-direction: column; flex-wrap: nowrap; overflow-x: hidden; overflow-y: auto; padding: .3rem; background: var(--pg-bg); border: 1px solid color-mix(in srgb, var(--pg-ink) 45%, transparent); border-radius: var(--pg-radius); -webkit-mask-image: none; mask-image: none; }
+  :root[data-template="tabs"][data-many="true"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+}
+
+
+/* stage and frames */
+#pg-stage { flex: 1 1 0; position: relative; display: grid; gap: var(--pg-gap); min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; align-content: stretch; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+/* more below: the stage fades out at its bottom edge while it can still scroll (page.js sets data-more) */
+#pg-stage[data-more="true"] { -webkit-mask-image: linear-gradient(canvastext calc(100% - 2.6rem), transparent); mask-image: linear-gradient(canvastext calc(100% - 2.6rem), transparent); }
+.pg-frame { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--pg-radius); overflow: hidden; }
+.pg-frame-name { display: none; padding: .3em .8em; font-size: .8em; font-weight: 700; color: var(--pg-dim); text-transform: uppercase; letter-spacing: .06em; overflow-wrap: anywhere; }
+.pg-frame-body { position: relative; flex: 1 1 auto; min-height: 0; }
+.pg-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); color-scheme: normal; }
+/* a replaced frame: the new iframe (loaded and drawn) rises from 0 to 1 ABOVE the old one, which stays opaque and is then removed
+   (page-frame.js, double buffer): a very short crossing, never a dip; no crossing at all with reduced motion */
+.pg-iframe.pg-in { animation: pg-swap .12s linear; }
+@keyframes pg-swap { from { opacity: 0; } }
+
+/* THE WAIT OF A FRAME, drawn here and never by the frame: a strip along its bottom edge and a word, for every screen of the page.
+   wire: sending; sent: the conversation has it (a sweep); late: nothing came back in 30 s (slow, dim); done: the frame changed;
+   refused: not sent. The word says it as well as the colour; with reduced motion the strip is still. */
+.pg-wait { display: none; position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pg-frame[data-wait] .pg-wait { display: block; }
+.pg-wait i { position: absolute; inset: auto 0 0 0; display: block; height: .3rem; overflow: hidden; background: color-mix(in srgb, var(--wait) 25%, transparent); }
+.pg-wait i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; background: var(--wait); animation: pg-sweep 1.4s ease-in-out infinite; }
+.pg-wait span { position: absolute; right: 1.2rem; bottom: .8rem; padding: .1em .8em; border-radius: 99px; background: var(--wait); color: var(--pg-bg); font-size: clamp(.9rem, .9vw + .5rem, 1.6rem); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; text-wrap: nowrap; }
+.pg-frame[data-wait="wire"] { --wait: var(--accent); }
+.pg-frame[data-wait="sent"] { --wait: var(--accent); }
+.pg-frame[data-wait="late"] { --wait: var(--important); }
+.pg-frame[data-wait="done"] { --wait: var(--calm); }
+.pg-frame[data-wait="refused"] { --wait: var(--alert); }
+.pg-frame[data-wait="late"] .pg-wait i::after { animation-duration: 3.6s; opacity: .6; }
+.pg-frame[data-wait="late"] .pg-wait span { opacity: .8; }
+.pg-frame[data-wait="done"] .pg-wait i::after, .pg-frame[data-wait="refused"] .pg-wait i::after { width: 100%; animation: none; }
+.pg-frame[data-wait="done"] .pg-wait span::after { content: " \2713"; }
+.pg-frame[data-wait="refused"] .pg-wait span::after { content: " \2715"; }
+.pg-frame[data-wait="done"] .pg-wait { animation: pg-fade 4s ease-in forwards; }
+/* a phone: the word goes to the top corner, off the buttons that usually sit low */
+@media (max-width: 699px) { .pg-wait span { bottom: auto; top: .6rem; right: .6rem; } }
+@keyframes pg-sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@keyframes pg-fade { 75% { opacity: 1; } to { opacity: 0; } }
+.pg-hidden, .pg-empty { display: grid; place-items: center; height: 100%; padding: 1em; color: var(--pg-dim); text-align: center; }
+
+#pg-stage[data-columns="1"] > .pg-frame { min-height: 18rem; }
+:root[data-template="full"] #pg-stage > .pg-frame, :root[data-template="tabs"] #pg-stage > .pg-frame { min-height: 0; }
+:root[data-template="boxes"] .pg-frame-name, :root[data-template="focus"] .pg-frame-name { display: block; }
+
+/* boxes: a grid, S/M/L = 1/2/3 columns */
+:root[data-template="boxes"] #pg-stage { grid-auto-rows: minmax(13.5rem, 1fr); grid-auto-flow: row dense; }
+:root[data-template="boxes"] #pg-stage[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-template="boxes"] #pg-stage[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:root[data-template="boxes"] #pg-stage[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:root[data-template="boxes"] #pg-stage > .pg-frame { grid-column: span var(--span, 1); }
+
+/* focus: one main frame and a rail of 1 to 4 */
+:root[data-template="focus"] #pg-stage:not([data-columns="1"]) { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); grid-auto-rows: minmax(13rem, 1fr); }
+:root[data-template="focus"] #pg-stage[data-rail="0"] { grid-template-columns: minmax(0, 1fr); }
+:root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="main"] { grid-column: 1; grid-row: 1 / span var(--rail, 1); min-height: 22rem; }
+:root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="rail"] { grid-column: 2; grid-row: auto; }
+:root[data-template="focus"] #pg-stage[data-columns="1"] > .pg-frame[data-role="main"] { min-height: 22rem; }
+
+/* the fade is the stage's own bottom edge: the last frame can be scrolled clear of it */
+:root[data-template="boxes"] #pg-stage[data-more="true"], :root[data-template="focus"] #pg-stage[data-more="true"] { padding-bottom: 2.6rem; }
+
+/* a wide, short screen (a strip): the rail sits beside the main frame in one row, boxes need less height */
+@media (min-aspect-ratio: 9/5) and (min-width: 1000px) {
+  :root[data-template="focus"] #pg-stage:not([data-columns="1"]):not([data-rail="0"]) { grid-template-columns: minmax(0, 2fr) repeat(var(--rail, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+  :root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="main"] { grid-row: 1; min-height: 0; }
+  :root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="rail"] { grid-column: auto; grid-row: 1; min-height: 0; }
+}
+
+/* the signal banner: drawn here, never by a frame */
+#pg-signal {
+  flex: none; position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: .1em .8em; min-height: var(--touch); padding: .35em .9em;
+  background: var(--pg-panel); color: var(--pg-dim); border-radius: var(--pg-radius); font-weight: 700; overflow-wrap: anywhere;
+}
+/* nothing to say: no bar (still in the page for a screen reader, out of the layout) */
+/* (a grid placement would make it a track, and a style's border would make it a line: this wins over both) */
+:root[data-template] #pg-signal[data-level=""] { position: absolute; grid-area: auto; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+#pg-sig-from { text-transform: uppercase; letter-spacing: .05em; font-size: .85em; }
+#pg-sig-text { flex: 1 1 10em; }
+#pg-sig-more { font-size: .85em; padding: 0 .6em; border-radius: 99px; background: var(--pg-sig-ink); color: var(--pg-bg); }
+#pg-signal[data-level="info"] { background: var(--calm); color: var(--pg-sig-ink); }
+#pg-signal[data-level="attention"] { background: var(--important); color: var(--pg-sig-ink); }
+#pg-signal[data-level="urgent"] { background: var(--alert); color: var(--pg-sig-ink); animation: pg-urgent 1.6s steps(2) infinite; }
+#pg-signal[data-go="true"] { cursor: pointer; }
+
+/* the screens that cover the page */
+.pg-cover { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1em; background: var(--pg-bg); color: var(--pg-ink); font-family: var(--font); }
+#pg-closed-box { display: grid; justify-items: center; gap: 1em; }
+#pg-closed-text { font-size: 1.5rem; font-weight: 700; text-align: center; }
+#pg-closed-again { min-height: var(--touch); padding: 0 1.4em; border: 0; border-radius: var(--pg-radius); background: var(--accent); color: var(--bg); font-weight: 700; cursor: pointer; }
+#pg-code-form { display: grid; gap: .8em; width: min(24rem, 100%); padding: 1.2em; background: var(--pg-panel); border: 1px solid var(--border); border-radius: var(--pg-radius); }
+#pg-code-title { font-size: 1.4rem; }
+#pg-code-input { min-height: var(--touch); padding: 0 .8em; font-size: 1.4rem; text-align: center; letter-spacing: .2em; text-transform: uppercase; background: var(--bg); color: var(--text); border: 2px solid var(--border); border-radius: var(--pg-radius); }
+#pg-code-go { min-height: var(--touch); border: 0; border-radius: var(--pg-radius); background: var(--accent); color: var(--bg); font-weight: 700; cursor: pointer; }
+#pg-code-error { color: var(--alert); font-weight: 700; }
+
+@keyframes pg-blink { 50% { opacity: .35; } }
+@keyframes pg-urgent { 50% { filter: brightness(.7); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .pg-wait i::after { width: 100%; opacity: .5; }
+}
+
+/* a phone, or any narrow window: one column, the page may scroll through boxes */
+@media (max-width: 699px) {
+  #pg { padding: calc(var(--pg-gap) * .5); gap: calc(var(--pg-gap) * .4); }
+  #pg-stage { grid-template-columns: minmax(0, 1fr) !important; grid-auto-rows: minmax(27rem, auto) !important; grid-template-rows: none !important; gap: calc(var(--pg-gap) * 1.5); padding-bottom: .5rem; }
+  #pg-stage > .pg-frame { grid-column: auto !important; grid-row: auto !important; min-height: 27rem; }
+  :root[data-template="full"] #pg-stage > .pg-frame, :root[data-template="tabs"] #pg-stage > .pg-frame { min-height: 0; }
+  #pg-head { padding-inline: .6em .3em; gap: .2em .45em; }
+  #pg-title { font-size: 1.1rem; }
+  #pg-public { padding: .2em .45em; font-size: .8em; letter-spacing: 0; }
+  #pg-status, #pg-clock { font-size: .95em; letter-spacing: 0; }
+  #pg-tabs button { padding: 0 .7em; }
+}

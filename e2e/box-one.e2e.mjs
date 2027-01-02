@@ -64,7 +64,7 @@ const fakeCable = () => {
                         if (cfg.mode === 'badpass') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.CONNECT])));
                         if (cfg.mode === 'pairing') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.PAIRING])));
                         if (cfg.mode === 'ok' || cfg.mode === 'never') push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONED])));
-                        /* 'silent': it says « provisioning » and never more; 'late': the answer comes after `lateMs` */
+                        /* 'silent': it says "provisioning" and never more; 'late': the answer comes after `lateMs` */
                         if (cfg.mode === 'late') { const say = push; setTimeout(() => say(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONED]))), cfg.lateMs ?? 4000); }
                     }
                 }
@@ -99,7 +99,7 @@ export async function run(args, { root, words, image, port: lent }) {
     const wrap = document.createElement('div'); const line = document.createElement('p'); line.className = 'tether-flash-line'; wrap.append(line); root.replaceChildren(wrap);
     const mode = window.__cfg.flash ?? 'ok';
     window.__flashed = { args, image: image ? (await image()).length : 0, lent: lent !== undefined };
-    /* As Tether's writing: a port lent is taken as it is (none: « absent »), else the person chooses in the browser's list. */
+    /* As Tether's writing: a port lent is taken as it is (none: "absent"), else the person chooses in the browser's list. */
     if (lent !== undefined) { const got = typeof lent === 'function' ? await lent() : await lent; if (!got) return { ok: false, kind: 'absent', text: 'absent: no device is plugged in' }; }
     else { line.textContent = w('choose-port'); await navigator.serial.requestPort().catch(() => { throw Object.assign(new Error('no device was chosen'), { name: 'NotFoundError' }); }); }
     await new Promise((r) => setTimeout(r, 30));
@@ -154,9 +154,9 @@ const pair = async (r) => {
     assert.ok(code, 'the code was given to the box');
     assert.equal((await r.me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).status, 200);
 };
-/* After the writing: « Installed » (the port untouched), then the Wi-Fi as a step of its own, started by a tap (26-12). */
+/* After the writing: "Installed" (the port untouched), then the Wi-Fi as a step of its own, started by a tap (26-12). */
 const tapWifi = async (r) => { await r.at('done'); await r.sheet().locator('[data-act="wifi"]').click(); };
-/* After the box is found: its name first (Continue), the Wi-Fi last -- or already there (a way back from an error); from « Installed », the tap first. */
+/* After the box is found: its name first (Continue), the Wi-Fi last -- or already there (a way back from an error); from "Installed", the tap first. */
 const toWifi = async (r) => {
     await r.me.until('« Installed », its name or its Wi-Fi', async () => ['done', 'name', 'wifi'].includes(await r.state()));
     if ((await r.state()) === 'done') await r.sheet().locator('[data-act="wifi"]').click();
@@ -638,8 +638,8 @@ test('(9) pictures of every state on both screens, both themes, both languages',
     }
 });
 
-/* NO PROGRAM ON THIS SERVER (#739, 23-12): the line says what to do. An administrator: « Ajouter le programme », which opens Settings >
-   Voice boxes on the list of programs (one gesture back); a member: « Demandez à l'administrateur », no link. */
+/* NO PROGRAM ON THIS SERVER (#739, 23-12): the line says what to do. An administrator: "Ajouter le programme", which opens Settings >
+   Voice boxes on the list of programs (one gesture back); a member: "Demandez a l'administrateur", no link. */
 const noProgram = async (r, { member = false } = {}) => {
     await r.page.route('**/api/boxes/firmware-about*', (route) => route.fulfill({ json: { present: false, size: 0 } }));
     await r.page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' && member ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.continue()));
@@ -707,8 +707,8 @@ test('(10) pictures of the file card: valid, refused, version unknown; both scre
 });
 
 
-/* THE WRITING, THE SEARCH, THE JOURNAL (24-12, the operator live): a gauge that jumps and sits at 99, « box not found » a few
-   seconds after the restart, « Try again » writing it all again, nothing of the try in the server's journal. */
+/* THE WRITING, THE SEARCH, THE JOURNAL (24-12, the operator live): a gauge that jumps and sits at 99, "box not found" a few
+   seconds after the restart, "Try again" writing it all again, nothing of the try in the server's journal. */
 const spy = () => { const lines = []; const was = console.log; console.log = (...a) => { lines.push(a.join(' ')); was(...a); }; return { lines, off: () => { console.log = was; } }; };
 const fillOf = (r) => r.sheet().locator('.bo-gauge b').nth(1).evaluate((b) => parseFloat(b.style.width));
 
@@ -887,7 +887,7 @@ test('(28) a box already on a Wi-Fi, back on the cable: change the Wi-Fi, or sto
     assert.deepEqual(r.me.errors, []);
 });
 
-/* PROGRAM THE BOX IN ONE GESTURE (27-12): « ⋯ > Box > Program the box »: the port, the program alone for a box already installed, the check that it
+/* PROGRAM THE BOX IN ONE GESTURE (27-12): "⋯ > Box > Program the box": the port, the program alone for a box already installed, the check that it
    came back, the end -- one tap, no trip to Assets, nothing asked twice. */
 const programTap = async (r) => { await openEntry(r); await r.page.locator('#usb-sub [data-act="program"]').click(); };
 const programmed = (page) => page.locator('#program-panel');
@@ -970,7 +970,7 @@ test('(69) pictures of « Program the box »: the entry, writing, checking, a bo
 });
 
 /* A CABLE THAT DROPS IS NOT A WI-FI SET (27-12, study of the Wi-Fi norm, gap 3): the box's line cut during the join is checked by asking it
-   again, once the port is open anew -- never counted as « Wi-Fi changed » by itself. */
+   again, once the port is open anew -- never counted as "Wi-Fi changed" by itself. */
 test('(29b) a paired box\'s Wi-Fi: the cable drops in the join and the box says it is online again: Wi-Fi changed', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await r.set({ networks: NETWORKS, whoId: 'box-1', whoWifi: 'online', whoWifiAfter: 'online', mode: 'drop' });
@@ -1027,9 +1027,9 @@ for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', '
     });
 }
 
-/* THE PERSONAS' SMALL CORRECTIONS (24-12): the wait said in words with a way out, the steps said under the bar, « Installer »,
+/* THE PERSONAS' SMALL CORRECTIONS (24-12): the wait said in words with a way out, the steps said under the bar, "Installer",
    the not-found phrase, the chosen room filled. */
-/* (37) 26-12: a port is never left open by a failure -- « Try again » gets the box, never « already open » nor an endless « not found ». */
+/* (37) 26-12: a port is never left open by a failure -- "Try again" gets the box, never "already open" nor an endless "not found". */
 test('(37) the box silent twice, then answering: every port opened is closed, « Try again » never meets an open port', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await r.set({ networks: NETWORKS, strict: true, silentScans: 2 });
@@ -1131,8 +1131,8 @@ test('(33) the name: the room touched is filled and goes into the field', { skip
     assert.equal(await fill(chip), brass, 'filled with the brass of the main button');
 });
 
-/* THE SCREENS THE PERSONAS HAVE NOT SEEN (CLAVARIUM_SHOTS): the start with « Wi-Fi seulement », the Wi-Fi step (the search, the choice,
-   the password), the connection, « En ligne », « Wi-Fi changé », « Mot de passe refusé » -- phone and computer, light and dark. */
+/* THE SCREENS THE PERSONAS HAVE NOT SEEN (CLAVARIUM_SHOTS): the start with "Wi-Fi seulement", the Wi-Fi step (the search, the choice,
+   the password), the connection, "En ligne", "Wi-Fi change", "Mot de passe refuse" -- phone and computer, light and dark. */
 for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', 'light'], ['tablet', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
     test(`(34) pictures: the whole way, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
         const r = await rig(t, { size, theme });
@@ -1196,7 +1196,7 @@ for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', '
 }
 
 /* THE ONE CABLE (26-12, design 25-12, steps 1-4): the box's port is held by one object for the whole page; the sheet, the
-   box's page and the AI's jobs ask it, and the second is told « in use » -- never « box not found ». */
+   box's page and the AI's jobs ask it, and the second is told "in use" -- never "box not found". */
 const usbTry = (page, reason) => page.evaluate(async (why) => { try { const usb = await window.__usb; const lease = usb.begin(why, { owner: `test:${why}` }); await lease.end(); return { ok: true }; } catch (error) { return { ok: false, kind: error.kind, reason: error.reason }; } }, reason);
 
 test('(40) while the sheet holds the box, another use is refused as « in use » naming what holds it; once the sheet lets go, it is free', { skip: SKIP }, async (t) => {
@@ -1308,9 +1308,9 @@ lending('(69) the AI\'s request is said in the person\'s language, as the screen
     }
 });
 
-/* THE BOX IN « ⋯ » (27-12, the owner's choice « C allégée » of the 26-12 study): no pill in the top bar. The menu « ⋯ » has a
-   line « Boîtier » (only when a box is known and the browser does USB, never greyed): its state at the right (Branché / Pas
-   branché / Occupé), its few actions under it. A dot on « ⋯ » (10 px or more, orange) ONLY for: the AI waits for the cable,
+/* THE BOX IN "⋯" (27-12, the owner's choice "C allegee" of the 26-12 study): no pill in the top bar. The menu "⋯" has a
+   line "Boitier" (only when a box is known and the browser does USB, never greyed): its state at the right (Branche / Pas
+   branche / Occupe), its few actions under it. A dot on "⋯" (10 px or more, orange) ONLY for: the AI waits for the cable,
    a writing or a read in progress, an error -- never a green one. The one object under it all is the same (boxusb.js). */
 const entry = (r) => r.page.locator('#usb-entry');
 const dot = (r) => r.page.locator('#more-dot');
@@ -1710,6 +1710,7 @@ lending('(66c) the bar names the box while it is written', { skip: SKIP }, async
     const r = await aiFile(t, { wifi: false, windowFirst: true });
     await r.set({ flash: 'hold' });
     await r.me.until('the bar says the box', async () => /Écriture dans « Salon »/.test(await text(bar(r.page)).catch(() => '')), 20000);
+    await r.me.until('the writing is at its hold', async () => r.page.evaluate(() => typeof window.__release === 'function'));
     await r.page.evaluate(() => window.__release());
     await r.me.until('the bar is the time again', async () => /Autorisation USB : \d+ min/.test(await text(bar(r.page)).catch(() => '')), 20000);
 });
@@ -1883,8 +1884,8 @@ test('(66) pictures: « Installé » with the replug line, the AI\'s request, it
     }
 });
 
-/* THE JOIN NEVER ENDS (26-12, the owner's real box, beta 22): « Connexion… » turned with no end. The leg to the box (the code, the
-   join) is capped; past it the sheet stops with one line that says what to do and « Réessayer ». */
+/* THE JOIN NEVER ENDS (26-12, the owner's real box, beta 22): "Connexion…" turned with no end. The leg to the box (the code, the
+   join) is capped; past it the sheet stops with one line that says what to do and "Reessayer". */
 const toConnect = async (r, ssid = 'Maison') => {
     await r.open();
     await r.sheet().locator('[data-act="resume"]').click();

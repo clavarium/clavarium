@@ -5,7 +5,7 @@
 export const CABLE_VERBS = /^device\.(log|restart|wifi|flash|talk)$/;
 export const DURATIONS = [{ minutes: 15, id: 'm15' }, { minutes: 60, id: 'h1' }, { minutes: 0, id: 'stop' }];
 
-/* « 14 min »: minutes, rounded up -- never a count of seconds (a screen reader would read it out every second). */
+/* "14 min": minutes, rounded up -- never a count of seconds (a screen reader would read it out every second). */
 export const leftWord = (seconds, say = (k, en) => en) => say('usbw-min', '{n} min', { n: Math.max(1, Math.ceil(Math.max(0, seconds) / 60)) }).replace('{n}', Math.max(1, Math.ceil(Math.max(0, seconds) / 60)));
 
 /* `calls`: { state(), start(minutes), stop(), decide(id) } -> the server's answer ({ active, left?, untilStopped?, audit }). */

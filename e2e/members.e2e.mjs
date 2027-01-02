@@ -45,7 +45,7 @@ test('an administrator gives a member one conversation; the member sees that one
     assert.equal(await admin.page.locator('#operators-rows .op-given-line select').inputValue(), 'rw');
     assert.equal(await admin.page.locator('#operators-role').inputValue(), 'member', 'a new account comes as a member');
     await until('the head counts the member', async () => /1 administrator · 1 member/.test(await admin.page.locator('#settings-ch-operators summary').innerText()));
-    /* ITS ADDRESS, READABLE beside its menus (#643, seen on a tablet: « kid@ / e.com »): on a computer, a tablet and a
+    /* ITS ADDRESS, READABLE beside its menus (#643, seen on a tablet: "kid@ / e.com"): on a computer, a tablet and a
        phone, broken nowhere but after its @ or before a dot -- whole on one line when the row has room. */
     const breaks = () => kidRow.locator('.set-what > b').evaluate((b) => {
         const cuts = []; let last = null; let at = '';
@@ -105,7 +105,7 @@ test('an administrator gives a member one conversation; the member sees that one
         assert.deepEqual(listed.map((c) => c.name), ['family'], 'its list: what it was given only');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `accounts-member-${viewport.width}-${scheme}.png`) });
         /* Its Access (#506): the same entry as the administrators', on every screen (in the list's places on a wide one, the
-           bottom bar on a phone); the same page, kept to what it may read -- Family there, never « No conversation yet »; nothing to make. */
+           bottom bar on a phone); the same page, kept to what it may read -- Family there, never "No conversation yet"; nothing to make. */
         await kid.page.goto(`${base}/`);
         /* The list folded by the conversation opened (as for anybody, kept on this device): opened again, its places under it. */
         await until('its page again', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
@@ -167,7 +167,7 @@ test('an administrator gives a member room; the member makes its own conversatio
     await until('kept', async () => (await (await admin.page.request.get(`${base}/api/operators`)).json()).operators.find((o) => o.email === KID).quota?.cpus === 2);
     if (SHOTS) await admin.page.locator('#settings-ch-operators').screenshot({ path: join(SHOTS, 'own-admin-room.png') });
 
-    /* The member makes its own from the common page (#431): its « + », the administrators' form without folder nor
+    /* The member makes its own from the common page (#431): its "+", the administrators' form without folder nor
        shared machine; on every screen it fits. On a phone its list is the first screen (on a computer its desk is). */
     const screens = [{ width: 1280, height: 800 }, { width: 820, height: 1100 }, { width: 390, height: 800 }];
     for (const [viewport, scheme] of screens.flatMap((v) => [[v, 'light'], [v, 'dark']])) {
@@ -209,7 +209,7 @@ test('an administrator gives a member room; the member makes its own conversatio
     await until('built', async () => (await (await admin.page.request.get(`${base}/api/conversations`)).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'), 30_000);
 });
 
-/* #431, 08-12: THE ONE BLOCK « WHO HAS ACCESS », the same for every type, read from /api/assets/<type>/<name>/access:
+/* #431, 08-12: THE ONE BLOCK "WHO HAS ACCESS", the same for every type, read from /api/assets/<type>/<name>/access:
    its access group set by the name of its level, someone besides, the fixed lines; never a letter on the screen. */
 test('the one "People with access" block: a folder\'s access group and someone besides, by the levels\' names', { skip: SKIP }, async (t) => {
     const { chromium } = await import(`${PW}/index.mjs`);
@@ -231,7 +231,7 @@ test('the one "People with access" block: a folder\'s access group and someone b
     const block = page.locator('.access-who[data-kind="folder"]');
     await until('the block', async () => /Access group/.test(await block.innerText()));
     assert.match(await block.innerText(), /Administrators: always have access/);
-    /* Who can reach it, and why: folded behind « Why? » (19-12), opened on demand. */
+    /* Who can reach it, and why: folded behind "Why?" (19-12), opened on demand. */
     assert.doesNotMatch(await block.innerText(), /Everyone else/, 'folded at first');
     await block.locator('summary.access-who-why-open').click();
     assert.match(await block.innerText(), /Everyone else\s+no access/);

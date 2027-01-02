@@ -1,5 +1,5 @@
 /* A VOICE BOX'S PAGE (#673/#683, 20-12, the owner's choice): Assets › the box, three tabs -- Settings (name, place, where it
-   answers, volume, hearing it better at home; « Advanced » one tap: tests, kept sounds, restart, remove), Wi-Fi, Access.
+   answers, volume, hearing it better at home; "Advanced" one tap: tests, kept sounds, restart, remove), Wi-Fi, Access.
    What is changed there is what the server keeps; a French page says no English. CLAVARIUM_SHOTS: its pictures (phone
    390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
@@ -171,7 +171,7 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     assert.match(await panel.innerText(), /Ce que l.IA de « papa » peut faire/i);
     assert.match(await panel.innerText(), /Montrer et jouer ailleurs/);
     assert.doesNotMatch(await panel.innerText(), /\bvoicebox\b|\blive\b/);
-    /* On a phone, every level of the picker inside its row (« Libre » was cut, 20-12); in the dark, the switch's edge seen. */
+    /* On a phone, every level of the picker inside its row ("Libre" was cut, 20-12); in the dark, the switch's edge seen. */
     for (const row of await panel.locator('.kit-access-row').all()) {
         const edge = await row.boundingBox();
         for (const btn of await row.locator('.kit-rights-pick > button').all()) {
@@ -181,7 +181,7 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     }
     const track = panel.locator('[data-act="cast"] .parley-switch-track');
     assert.ok(await contrast(page, await style(track, 'borderTopColor'), await ground(panel.locator('[data-act="cast"]'))) >= 3, 'the switch off, its edge 3:1 in the dark');
-    /* The volume right, and the devices it may cast to, one by one (a new one on « Non »). */
+    /* The volume right, and the devices it may cast to, one by one (a new one on "Non"). */
     assert.equal(await panel.locator('[data-act="volume-by"]').inputValue(), 'box', 'the AI sets the volume only when asked at the box');
     await panel.locator('[data-act="volume-by"]').selectOption('never');
     await me.until('its volume right', async () => (await me.api('/api/boxes')).body.find((x) => x.id === box.id).volumeBy === 'never');
@@ -194,14 +194,14 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     if (SHOTS) await shoot(page, 'boitier-acces-fr');
     await panel.locator('.box-tabs button', { hasText: 'Wi-Fi' }).click();
     await me.until('its Wi-Fi', async () => (await panel.locator('.bw-net').count()) === 2);
-    /* « pas encore essayé », in the dark: its words 4.5:1, its edge 3:1. */
+    /* "pas encore essaye", in the dark: its words 4.5:1, its edge 3:1. */
     const untried = panel.locator('.bw-state.bw-untried').first();
     await page.emulateMedia({ colorScheme: 'dark' });
     const under = await ground(untried);
     assert.ok(await contrast(page, await style(untried, 'color'), under) >= 4.5, 'its words');
     assert.ok(await contrast(page, await style(untried, 'borderTopColor'), under) >= 3, 'its edge');
     if (SHOTS) await shoot(page, 'boitier-wifi-fr');
-    /* Accès › Boîtiers vocaux: one line, opening this page. */
+    /* Acces › Boitiers vocaux: one line, opening this page. */
     await page.locator('#nav-access').tap();
     await page.locator('#map-boxes').tap();
     await me.until('its line', async () => (await page.locator('#box-list .box-link').count()) === 1);

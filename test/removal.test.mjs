@@ -194,10 +194,11 @@ const KEPT = {
     'set-tab-device': '« Cet appareil »: the browser in hand (its own settings), not a paired device',
     'set-cx-device': 'a Tether USB device (a kind of access), not a paired device',
     'set-bk-scan': 'the recovery sheet\'s QR read by the camera (backups, #609), not a device paired',
+    'set-pg-qr': 'the QR of an Interactive display\'s address, to open the screen elsewhere: not a paired device',
     'set-bk-scan-hint': 'the same: the recovery sheet\'s QR',
     'set-bk-scan-other': 'the same: a QR shown that is not the sheet\'s',
 };
-const KEPT_RX = /^set-(lang|wake)-/;  // the language and wake-word hints speak of « this device » (the browser)
+const KEPT_RX = /^set-(lang|wake)-/;  // the language and wake-word hints speak of "this device" (the browser)
 
 test('the words: no pairing of a device, no « Share with a device », no QR, no « appareil » -- but those kept on purpose', () => {
     const odd = /appair|pairing|appareil|share with a device|partager avec un appareil|\bQR\b/i;
@@ -216,7 +217,7 @@ test('the words: no pairing of a device, no « Share with a device », no QR, no
 
 test('the feature\'s files are gone and stay gone; the page has no device or member mode', () => {
     for (const f of ['server/devices.mjs', 'server/door.mjs', 'web/device.html', 'web/device.js', 'web/member.js']) assert.equal(existsSync(new URL(f, ROOT)), false, f);
-    /* (Its code, comments taken out: « A MEMBER'S PARTS » in a comment is not a mode.) */
+    /* (Its code, comments taken out: "A MEMBER'S PARTS" in a comment is not a mode.) */
     const app = read('web/app.js').replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     assert.doesNotMatch(app, /\bDEVICE\b/, 'no DEVICE mode');
     assert.doesNotMatch(app, /\bMEMBER\b/, 'no MEMBER mode (a member is MEMBER_PAGE, the same page)');

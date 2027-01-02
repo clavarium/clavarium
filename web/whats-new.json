@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.1",
+    "fr": [
+      "Nouveau type de ressource « Interactive display » : une page servie par Clavarium pour un écran tactile long, une tablette ou un second écran, avec quatre modèles et des composants que l'assistant remplit.",
+      "Nouveau dossier : boutons Microsoft (OneDrive, SharePoint) et Google (Drive) ; un dossier Nextcloud ou WebDAV est un dossier comme les autres, même avec deux espaces dans un nom.",
+      "Quand un fichier est ouvert à l'écran, l'IA le sait : une pastille « Looking at » le montre, et une croix permet de ne pas le mentionner."
+    ],
+    "en": [
+      "New resource type \"Interactive display\": a page served by Clavarium for a wall touch screen, a tablet or a second screen, with four templates and components the assistant fills in.",
+      "New folder: Microsoft (OneDrive, SharePoint) and Google (Drive) buttons; a Nextcloud or WebDAV folder is a folder like any other, even with two spaces in a name.",
+      "When a file is open on the screen, the AI knows it: a \"Looking at\" chip shows it, and a cross leaves it out of a message."
+    ]
+  },
+  {
     "version": "0.4.0",
     "fr": [
       "Étiquettes (menu ⋯) : rangez vos messages, un tap pour ne voir qu'une étiquette.",

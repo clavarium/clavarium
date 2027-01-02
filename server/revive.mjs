@@ -57,7 +57,7 @@ export class Revive {
             const busy = (() => { try { return this.#busy(name); } catch { return false; } })();
             if (busy && !(!ASKED.has(why) && this.#now() - since >= WAIT_MS)) continue;
             this.#wanted.delete(name);
-            /* Its tool and its machine each have their own « not again » (23-11, on a real machine: a restart of its tool
+            /* Its tool and its machine each have their own "not again" (23-11, on a real machine: a restart of its tool
                held back for 30 min the restart of its machine, the only thing that could bring its folders back). */
             const key = why === 'stuck' ? `${name}\0machine` : name;
             if (this.#now() - (this.#lastAt.get(key) ?? -Infinity) < AGAIN_MS) continue;

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-style="sober" data-template="full" data-access="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<title></title>
+<link rel="stylesheet" href="/c/page/_/page.css">
+<link rel="stylesheet" href="/c/page/_/styles/sober.css">
+<link rel="stylesheet" href="/c/page/_/styles/lcars.css">
+<link rel="stylesheet" href="/c/page/_/styles/cyan.css">
+<link rel="stylesheet" href="/c/page/_/styles/cockpit.css">
+</head>
+<body>
+<!-- ONE shell for every page and every style: the look is data-style / data-template on <html>, the content comes from the
+     server's state (page.js). Decoration is drawn by CSS on the empty .pg-deco elements; none of it is read by a screen reader. -->
+<div id="pg">
+  <header id="pg-head">
+    <span class="pg-deco pg-deco-a" aria-hidden="true"></span>
+    <span class="pg-deco pg-deco-b" aria-hidden="true"></span>
+    <button type="button" id="pg-tabs-pick" aria-haspopup="true" aria-expanded="false" aria-controls="pg-tabs" hidden><span id="pg-tabs-pick-name"></span></button>
+    <h1 id="pg-title">Loading</h1>
+    <span id="pg-public" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M 17 9 V 7 a 5 5 0 0 0 -10 0 v 2 H 5 v 12 h 14 V 9 h -2 z M 9 7 a 3 3 0 0 1 6 0 v 2 H 9 V 7 z"/></svg><span class="pg-sr">Public: </span><span id="pg-public-word"></span></span>
+    <span id="pg-status" role="status"></span>
+    <time id="pg-clock"></time>
+    <button type="button" id="pg-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pg-menu"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M 19.4 13 a 7.6 7.6 0 0 0 0 -2 l 2.1 -1.6 a 0.5 0.5 0 0 0 0.1 -0.6 l -2 -3.4 a 0.5 0.5 0 0 0 -0.6 -0.2 l -2.5 1 a 7.4 7.4 0 0 0 -1.7 -1 l -0.4 -2.6 a 0.5 0.5 0 0 0 -0.5 -0.4 h -4 a 0.5 0.5 0 0 0 -0.5 0.4 l -0.4 2.6 a 7.4 7.4 0 0 0 -1.7 1 l -2.5 -1 a 0.5 0.5 0 0 0 -0.6 0.2 l -2 3.4 a 0.5 0.5 0 0 0 0.1 0.6 L 4.6 11 a 7.6 7.6 0 0 0 0 2 l -2.1 1.6 a 0.5 0.5 0 0 0 -0.1 0.6 l 2 3.4 c 0.1 0.2 0.4 0.3 0.6 0.2 l 2.5 -1 c 0.5 0.4 1.1 0.7 1.7 1 l 0.4 2.6 c 0 0.2 0.3 0.4 0.5 0.4 h 4 c 0.3 0 0.5 -0.2 0.5 -0.4 l 0.4 -2.6 c 0.6 -0.3 1.2 -0.6 1.7 -1 l 2.5 1 c 0.2 0.1 0.5 0 0.6 -0.2 l 2 -3.4 a 0.5 0.5 0 0 0 -0.1 -0.6 L 19.4 13 z M 12 15.5 A 3.5 3.5 0 1 1 12 8.5 a 3.5 3.5 0 0 1 0 7 z"/></svg></button>
+    <div id="pg-menu" role="group" hidden>
+      <div id="pg-scale" role="group"><button type="button" id="pg-scale-down">&minus;</button><button type="button" id="pg-scale-reset">100 %</button><button type="button" id="pg-scale-up">+</button></div>
+      <button type="button" id="pg-fullscreen"></button>
+    </div>
+  </header>
+  <nav id="pg-tabs" role="tablist" aria-label="Tabs" hidden></nav>
+  <main id="pg-stage"></main>
+  <div id="pg-signal" role="status" aria-live="polite" data-level="">
+    <span class="pg-deco pg-deco-c" aria-hidden="true"></span>
+    <b id="pg-sig-from"></b>
+    <span id="pg-sig-text"></span>
+    <span id="pg-sig-more" hidden></span>
+  </div>
+  <button type="button" id="pg-bar-show" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M 6 9 l 6 6 6 -6"/></svg><span id="pg-bar-show-word"></span></button>
+</div>
+<section id="pg-code" class="pg-cover" hidden>
+  <form id="pg-code-form" autocomplete="off">
+    <h2 id="pg-code-title"></h2>
+    <label for="pg-code-input" id="pg-code-hint"></label>
+    <input id="pg-code-input" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="32" required>
+    <p id="pg-code-error" role="alert" hidden></p>
+    <button type="submit" id="pg-code-go"></button>
+  </form>
+</section>
+<section id="pg-closed" class="pg-cover" hidden><div id="pg-closed-box"><p id="pg-closed-text" role="alert"></p><button type="button" id="pg-closed-again" hidden></button></div></section>
+<script type="module" src="/c/page/_/page.js"></script>
+</body>
+</html>

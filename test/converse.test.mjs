@@ -73,7 +73,7 @@ test('a box cut by its word or its button: what it says next goes with the sente
     clock += 200;
     await sentence({ t: 'listen.start', reason: 'button', cut: 'its own speech' });
     assert.equal(said.at(-1).more?.cut?.after, 'Première phrase, assez longue pour rester seule ici.');
-    /* Listened again after an answer (« follow »), or a stream cut: never a cut answer. */
+    /* Listened again after an answer ("follow"), or a stream cut: never a cut answer. */
     await boxes.agentSaid('kitchen-help', answer, [box.id]);
     await sentence({ t: 'listen.start', reason: 'follow', cut: 'its own speech' });
     assert.equal(said.at(-1).more, undefined);

@@ -1,4 +1,4 @@
-/* REQUESTS TO THE AI ON A PAGE, BY ANNOTEPAGE (06-12, #453): in Page mode, « ✨ Ask the AI » points at an element of
+/* REQUESTS TO THE AI ON A PAGE, BY ANNOTEPAGE (06-12, #453): in Page mode, "✨ Ask the AI" points at an element of
  * the page and writes what to change; the AI answers, and marks it done in a version of the page.
  *
  * Annotepage (annotepage-client, annotepage-server: npm, MIT) does the work; this module only gives it a home:
@@ -66,7 +66,7 @@ export const ANNOTATE_TOOLS = [
     { name: TOOL_REPLY, description: 'Reply to a request (a question, or what you did); the person reads it beside the page.', inputSchema: { type: 'object', properties: { id: ID, text: { type: 'string' } }, required: ['id', 'text'] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
     { name: TOOL_DONE, description: 'Mark a request done in a version of the page: first raise <meta name="version"> in the page to that number. done: false opens it again.', inputSchema: { type: 'object', properties: { id: ID, version: { type: 'string', description: 'The version of the page that has the fix.' }, done: { type: 'boolean' } }, required: ['id'] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
 ];
-/* Its replies and its « done » add to its own conversation's requests and erase nothing (Annotepage keeps every
+/* Its replies and its "done" add to its own conversation's requests and erase nothing (Annotepage keeps every
    line): writes, never destructive -- at the level "free" they go without asking the person (test-c 06-12). */
 /* A request as its AI reads it: plain lines. */
 const noteText = (n) => [

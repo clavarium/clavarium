@@ -20,7 +20,7 @@ const declared = (dir) => {
     } catch { return []; }
 };
 
-/* A week: the picker's « Closed » section shows the topics closed less than that long ago; the older ones stay readable
+/* A week: the picker's "Closed" section shows the topics closed less than that long ago; the older ones stay readable
    (parley read --topic NAME, their summary in the work folder) but leave the menu. */
 export const CLOSED_SHOWN_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -83,7 +83,7 @@ export function retagKnown(version) {
     for (let i = 0; i < 3; i += 1) { const d = Number(m[i + 1]) - RETAG_FROM[i]; if (d !== 0) return d > 0; }
     return true;
 }
-/* « Put back »: the person's own event, the last one wins: this message is in « All » again. */
+/* "Put back": the person's own event, the last one wins: this message is in "All" again. */
 export function putBack(dir, message, tags) {
     mkdirSync(dir, { recursive: true });
     /* With `tags` (26-12): the whole set it carries now ([] = none); an older reader only knows `topic`, the first. */

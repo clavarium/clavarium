@@ -1,7 +1,7 @@
 /* THE TOP BAR HOLDS WHATEVER THE NAME IS (25-12): a long name (60 letters at most as a name, 80 forced; accents, an emoji, one word with no space) and a
-   long subject under it never push « Chat » and « ⋯ » off the screen, never make the bar taller, never wrap on two lines,
-   never overlap the subject picker -- on a phone (320, 390), a tablet and a computer, with the dot of « ⋯ » lit or not,
-   and with larger system fonts. The name is cut by « … » on one line.
+   long subject under it never push "Chat" and "⋯" off the screen, never make the bar taller, never wrap on two lines,
+   never overlap the subject picker -- on a phone (320, 390), a tablet and a computer, with the dot of "⋯" lit or not,
+   and with larger system fonts. The name is cut by "…" on one line.
    TOPBAR_SHOTS=dir: each case is also photographed (light and dark). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

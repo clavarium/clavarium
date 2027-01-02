@@ -1,7 +1,7 @@
 /* THE PICTURE OF THE BOOT BUTTON, GIVEN BY THE PROGRAM (24-12): when the box is not found, the sheet of the new box shows the picture
    the CHOSEN program names in its box-program.json (`bootImage`), served by this server; a program without one: no picture (none of
    Clavarium's own); a picture that is not one (its type, its path): left out, and the page of the programs says so in a line.
-   The box's writing is a stand-in that says « not found ». CLAVARIUM_SHOTS: a folder for the pictures (phone 390, desktop 1280, light
+   The box's writing is a stand-in that says "not found". CLAVARIUM_SHOTS: a folder for the pictures (phone 390, desktop 1280, light
    and dark, French and English); CLAVARIUM_SHOT_TAG their ending; CLAVARIUM_BOOT_PICTURE: a real picture for them (else a made-up one). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

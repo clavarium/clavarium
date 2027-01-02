@@ -1,0 +1,47 @@
+/* STYLE: cockpit (a flight display). Green on near-black with a soft glow, amber for attention, graduated tapes at both
+ * edges, a horizon line under the title, boxed readouts. Pure CSS: ticks are gradients, the glow breathes slowly. */
+:root[data-style="cockpit"] {
+  --bg: #031208; --text: #b9ffd0; --accent: #3dff7a; --calm: #66dd8f; --important: #ffb000; --alert: #ff5a4f; --border: #1f8f48;
+  --font: "Share Tech Mono", "Consolas", "DejaVu Sans Mono", ui-monospace, monospace;
+  --pg-bg: #020a06; --pg-ink: #b9ffd0; --pg-dim: #7fe5a4; --pg-panel: #04180b;
+  --pg-head-bg: #04180b; --pg-head-ink: #3dff7a; --pg-head-dim: #7fe5a4;
+  --pg-tab-bg: #04180b; --pg-tab-ink: #3dff7a; --pg-tab-on-bg: #3dff7a; --pg-tab-on-ink: #020a06;
+  --pg-sig-ink: #020a06; --pg-public-bg: #3a2600; --pg-public-ink: #ffb000;
+  --pg-radius: .15rem; --pg-gap: .5rem;
+  /* buttons in the frames: a solid green key with cut corners */
+  --button: #3dff7a; --button-text: #020a06; --button-radius: 0;
+  --button-clip: polygon(.5em 0, 100% 0, 100% calc(100% - .5em), calc(100% - .5em) 100%, 0 100%, 0 .5em);
+  --pg-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root[data-style="cockpit"] body { text-transform: uppercase; letter-spacing: .05em; background-image: linear-gradient(var(--pg-bg) 0 49.5%, color-mix(in srgb, var(--accent) 7%, var(--pg-bg)) 50%, var(--pg-bg)); }
+:root[data-style="cockpit"] #pg-head { border: 1px solid var(--border); text-shadow: 0 0 .5em var(--pg-glow); }
+:root[data-style="cockpit"] #pg-title { font-size: 1.15rem; font-weight: 400; letter-spacing: .12em; }
+/* the horizon: a line under the title, ticks hanging from it */
+:root[data-style="cockpit"] .pg-deco-a { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: .3rem; border-top: 1px solid var(--accent); background: repeating-linear-gradient(90deg, var(--accent) 0 1px, transparent 1px 1.4rem); opacity: .7; }
+:root[data-style="cockpit"] #pg-tabs button { border: .12rem solid var(--accent); font-weight: 400; letter-spacing: .12em; text-shadow: 0 0 .5em var(--pg-glow); }
+:root[data-style="cockpit"] #pg-tabs button[data-on="true"] { text-shadow: none; box-shadow: 0 0 .9rem var(--pg-glow); animation: pg-breathe 4s ease-in-out infinite; }
+:root[data-style="cockpit"] #pg-tabs button, :root[data-style="cockpit"] #pg-code-go { box-shadow: 0 0 .5rem color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* frames: boxed, with a faint glow; the stage carries a graduated tape on each side on a wide screen */
+:root[data-style="cockpit"] .pg-frame { border: .12rem solid var(--border); box-shadow: 0 0 .8rem color-mix(in srgb, var(--accent) 18%, transparent); }
+:root[data-style="cockpit"] .pg-frame-name { color: var(--accent); border-bottom: 1px solid var(--border); letter-spacing: .15em; }
+@media (min-width: 1000px) {
+  :root[data-style="cockpit"] #pg-stage {
+    --tape: clamp(14px, 2vw, 24px);
+    padding-inline: var(--tape);
+    background-image:
+      repeating-linear-gradient(0deg, var(--accent) 0 1px, transparent 1px .9rem),
+      repeating-linear-gradient(0deg, var(--accent) 0 1px, transparent 1px .9rem);
+    background-size: calc(var(--tape) * .55) 100%, calc(var(--tape) * .55) 100%;
+    background-position: left 2px top 0, right 2px top 0;
+    background-repeat: no-repeat;
+    border-inline: 1px solid var(--border);
+  }
+}
+:root[data-style="cockpit"] #pg-signal { border: .12rem solid var(--accent); font-weight: 400; letter-spacing: .1em; text-shadow: 0 0 .5em var(--pg-glow); }
+:root[data-style="cockpit"] #pg-signal[data-level] { text-shadow: none; border-color: var(--pg-sig-ink); }
+:root[data-style="cockpit"] .pg-deco-c { display: block; flex: none; width: 1.4rem; height: .5rem; border-top: .12rem solid var(--accent); border-bottom: .12rem solid var(--accent); }
+:root[data-style="cockpit"] #pg-signal[data-level] .pg-deco-c { border-color: var(--pg-sig-ink); }
+:root[data-style="cockpit"] #pg-signal[data-level="attention"] { animation: pg-blink 1.6s steps(2) infinite; }
+:root[data-style="cockpit"] #pg-public { border: 1px solid var(--important); }
+@keyframes pg-breathe { 50% { box-shadow: 0 0 1.4rem var(--pg-glow); } }

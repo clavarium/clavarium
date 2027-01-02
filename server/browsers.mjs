@@ -278,7 +278,7 @@ export class Browsers {
         return { id: t.id, title: t.title, kind: 'browser' };
     }
 
-    /* THE SITES A CONVERSATION MAY ACT ON WITHOUT ASKING, at frame (« Encadrer »): Tether's site rules on its grant,
+    /* THE SITES A CONVERSATION MAY ACT ON WITHOUT ASKING, at frame ("Encadrer"): Tether's site rules on its grant,
        replaced by this list (one host each, *.host allowed). Empty: nothing runs freely. -> the list kept. */
     async setSites(tethers, { target, agent, sites } = {}) {
         const t = this.#store().target(String(target ?? ''));

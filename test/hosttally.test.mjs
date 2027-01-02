@@ -67,3 +67,20 @@ test('a runner says a command cut at its time apart from one that failed', async
     const failed = await run(['false']);
     assert.equal(failed.code, 1); assert.equal('timedOut' in failed, false);
 });
+
+test('the host line counts the screens cut for want of a pong and says the loop\'s worst delay, not only p99', async () => {
+    let now = 9_000_000;
+    const lines = [];
+    const t = new HostTally({ now: () => now, log: (l) => lines.push(l), loop: true });
+    t.noteCut(); t.noteCut();
+    t.count(['vm', 'states'], 5);
+    await new Promise((ok) => setTimeout(ok, 60));
+    assert.equal(t.windows().windows[0].cuts, 2, 'kept in the window for Settings');
+    now += COUNT_EVERY_MS;
+    t.count(['vm', 'states'], 5);
+    assert.match(lines[0], /; 2 screens cut without a pong/);
+    assert.match(lines[0], /loop p50 \d+ms p99 \d+ms max \d+ms/);
+    now += COUNT_EVERY_MS;
+    t.count(['vm', 'states'], 5);
+    assert.ok(!/screens? cut/.test(lines[1]), 'nothing said when none was cut');
+});

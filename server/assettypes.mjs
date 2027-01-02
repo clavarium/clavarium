@@ -13,6 +13,7 @@
  */
 import { Refusal } from './conversations.mjs';
 import { growOver, roomUsed } from './people.mjs';
+import { PAGE_NAME } from './pages.mjs';
 
 const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
@@ -26,9 +27,9 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* A Tether target that is an access of its own: not a device nor a voice box (offered with a conversation), nor the
    requests to the AI (annotepage). */
-const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage' && t.connector !== 'timers';
+const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage' && t.connector !== 'timers' && t.connector !== 'page';
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null, pages = () => null }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     const keyNames = () => (secrets?.list?.() ?? []).filter((k) => !k.hostOnly).map((k) => k.name);
     const folders = () => (resources?.list?.() ?? []).filter((r) => r.type === 'folder');
@@ -160,6 +161,15 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         find: (id) => listList().find((l) => l.id === id), all: () => listList(), nameOf: (l) => l.id, stamp: (l) => l.created,
         /* (Its conversations: the table's lines, the one component's.) */
         attachedTo: (id) => (grants?.on?.(`list:${id}`) ?? []).filter((g) => g.subject.startsWith('conversation:')).map((g) => ({ conversation: g.subject.slice(13), level: g.rights.includes('w') ? 'write' : 'read' })),
+    });
+    /* A INTERACTIVE DISPLAY (pages.mjs): r its state and its screen, w its settings and the conversations on it (the frames are the
+       link, as a voice box's conversation is). Its tools reach a conversation only through that link (tethers.mjs). */
+    const pageList = () => { try { return pages()?.assets() ?? []; } catch { return []; } };
+    ownership.declare('page', {
+        name: /^[0-9a-f]{20}$/, letters: 'rw', missing: `No such ${PAGE_NAME.toLowerCase()}.`,
+        levels: [NONE, READ, { id: 'show', label: 'Can show on it', word: 'set-who-can-show', letters: 'rw' }], attach: { show: 'w' },
+        find: (id) => pageList().find((p) => p.id === id), all: () => pageList(), nameOf: (p) => p.id, stamp: (p) => p.created,
+        attachedTo: (id) => (pageList().find((p) => p.id === id)?.conversations ?? []).map((conversation) => ({ conversation, level: 'show' })),
     });
     /* A MEMBER'S OWN CONVERSATION COMES INTO A ROOM: its owner is given the room (read, post) -- the owner's word:
        "access given automatically". Nothing taken when it leaves. */

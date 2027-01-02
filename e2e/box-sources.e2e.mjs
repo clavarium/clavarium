@@ -2,7 +2,7 @@
    Access). A program is a NAME + a repository + a BRANCH; the same repository may be listed again with another branch; one is the
    default (Gambeli's to begin with). Real people: an administrator adds one (three fields, a green line of what the repository
    holds), duplicates it for another branch, makes one the default, removes one (asked in place, Gambeli's too); a member sees none of it
-   and the server refuses it too; a box takes one BY NAME (the sheet of a new box, the page of a box: « Update » with its line A -> B);
+   and the server refuses it too; a box takes one BY NAME (the sheet of a new box, the page of a box: "Update" with its line A -> B);
    an AI that names a program gets it, or a readable refusal. Local git repositories (no network).
    CLAVARIUM_SHOTS: the pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
@@ -75,7 +75,7 @@ async function open(t, { members = false, locale = 'fr-FR' } = {}) {
     await me.create('home');
     return { b, me, page, root };
 }
-/* Settings, the tab « Advanced », the chapter of the voice boxes open. */
+/* Settings, the tab "Advanced", the chapter of the voice boxes open. */
 async function settings(me, page) {
     await me.nav('settings');
     await page.locator('#settings-nav button[data-group="advanced"]').click();
@@ -134,7 +134,7 @@ test('the administrator: the page is in Settings (not in Access); adds a program
     assert.equal(await list.locator('[role="alert"]:visible').count(), 0, 'nothing red');
     assert.ok(await fits(page));
     await shoot(page, 'programmes-liste');
-    /* The menu never hides « + Add a program »: opened afresh at each size. */
+    /* The menu never hides "+ Add a program": opened afresh at each size. */
     for (const [screen, size] of SIZES) {
         await page.setViewportSize(size);
         await rowOf(list, 'Radio').locator('[data-act="program-more"]').click();
@@ -266,7 +266,7 @@ test('a new box takes a program BY NAME: one program, its name; several, a choic
     await pick.selectOption({ label: 'Radio dev' });
     await me.until('asked for the other one', async () => asked.at(-1) !== null);
     assert.equal(asked.at(-1), (await me.api('/api/boxes/sources')).body.sources.find((s) => s.name === 'Radio dev').id);
-    /* The choice is seen BEFORE « Install »: first in the document and higher on the screen, on every size. */
+    /* The choice is seen BEFORE "Install": first in the document and higher on the screen, on every size. */
     for (const [, size] of SIZES) {
         await page.setViewportSize(size);
         const at = async (loc) => (await loc.boundingBox()).y;
@@ -361,7 +361,7 @@ test('the AI names a program: the card names it (name, version, repository · br
     await me.until('the AI is told', async () => done.length === 1);
     assert.equal(done[0].ok, false); assert.match(done[0].text, /No program named “Cuisine”\. Known: Gambeli, Radio, Radio dev\./);
     await shoot(page, 'programmes-demande-refusee', '.bo-refused');
-    /* No dead end: the refusal has its button, « Fermer »; the AI was told once already, closing tells it nothing more. */
+    /* No dead end: the refusal has its button, "Fermer"; the AI was told once already, closing tells it nothing more. */
     const closeIt = page.locator('.bo-refused [data-act="close"]');
     assert.equal(await closeIt.count(), 1, 'a button to close the refusal');
     assert.equal(await text(closeIt), 'Fermer');
@@ -372,7 +372,7 @@ test('the AI names a program: the card names it (name, version, repository · br
     assert.deepEqual(me.errors, []);
 });
 
-/* ONE TAP, THE SHEET, THE NAME THAT FITS (28-12, the owner's choice of 27-12): « + Gambeli beta » and « + Gambeli next » make their line with one
+/* ONE TAP, THE SHEET, THE NAME THAT FITS (28-12, the owner's choice of 27-12): "+ Gambeli beta" and "+ Gambeli next" make their line with one
    tap (no form, no second tap, no double); a tap on a program opens its sheet (name, repository, branch, newest version, channel, check, boxes;
    fingerprint, size and models one level down; what the repository holds folded in it); the repository name wraps at a / or a -, never
    cut in a word, at 360, 390 and 820. */

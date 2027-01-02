@@ -7,10 +7,10 @@
    with `git cat-file`; the descriptor is small, the image has the size it says; sha256 AND size are checked, the image must
    begin with 0xE9 (an app image: a merged flash image is refused) and say the version the descriptor says.
    The channel follows the instance's: stable offers stable; beta (and next) accept beta too.
-   WHAT A SOURCE FOLLOWS (#714): one short value, '' = the main branch of the repository (as before); « stable » or « beta » =
+   WHAT A SOURCE FOLLOWS (#714): one short value, '' = the main branch of the repository (as before); "stable" or "beta" =
    the channel for this source; a version (0.1.54-beta.1) = only that one, whatever the channel; anything else = the name of
    a branch, where box-program.json is read. The value is checked by a strict pattern (sourceFollow) and given to git only
-   after « -- », as a ref under refs/heads/, never as an option. A source that fails is a calm
+   after "--", as a ref under refs/heads/, never as an option. A source that fails is a calm
    line in the page, never an alert and never in the way of another.
    A PROGRAM IS A NAME + A REPOSITORY + A BRANCH (card #734, the platform's administration, Settings): each line of the list has its
    own name (unique), the same repository may be listed several times with other branches, one line is the DEFAULT (Gambeli's to begin
@@ -54,7 +54,7 @@ export function sourceAddress(text, { local = false } = {}) {
     return s;
 }
 
-/* A repository as an administrator writes it, as the one https address git is given: « owner/repo » (GitHub), « github.com/o/r », a link
+/* A repository as an administrator writes it, as the one https address git is given: "owner/repo" (GitHub), "github.com/o/r", a link
    (with or without .git, a /tree/... tail cut), the ssh forms (git@host:path, ssh://git@host/path -> https://host/path). A GitHub address
    always ends in .git. The result is checked by sourceAddress (strict) -- this only rewrites; '' when it is none of those. */
 export const BAD_ADDRESS = 'Format: owner/repo or GitHub link';
@@ -79,7 +79,7 @@ export function repoAddress(text, { local = false } = {}) {
 const sameUrl = (a, b) => String(a).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase() === String(b).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
 
 /* What a source follows, as the page and the list say it: '' (main branch), 'stable', 'beta', a version, or a branch name; null if it
-   is none of those (letters, digits . - _ / only; no « .. », no « // », no leading dash or dot, no trailing slash, no « .lock »). */
+   is none of those (letters, digits . - _ / only; no "..", no "//", no leading dash or dot, no trailing slash, no ".lock"). */
 export function sourceFollow(text) {
     const s = String(text ?? '').trim();
     if (!s) return '';
@@ -96,7 +96,7 @@ function programName(text) {
     if (!s) return '';
     return s.length > NAME_MAX || /[\u0000-\u001f]/.test(s) ? null : s;
 }
-/* The name a line gets when none is given: the repository's, then its branch (« Radio cuisine », « Radio cuisine dev »); a free one. */
+/* The name a line gets when none is given: the repository's, then its branch ("Radio cuisine", "Radio cuisine dev"); a free one. */
 function sensibleName(url, follow, taken) {
     const last = String(url).replace(/\/+$/, '').replace(/\.git$/, '').split('/').pop() || 'Program';
     const words = last.replace(/[-_]+/g, ' ').trim() || 'Program';
@@ -222,8 +222,8 @@ export class BoxSources {
                 /* The sheet: the channel, size, fingerprint and models of that version, what the repository holds (never the image). */
                 channel: st.program?.channel ?? '', size: st.program?.size ?? 0, sha256: st.program?.sha256 ?? '', models: st.program?.models ?? [], releases: st.releases ?? [] };
         });
-        /* « newer »: the highest version read on another line of the SAME repository (another branch), when this line is behind it; a line
-           pinned to one version chose it, so it is never « old ». */
+        /* "newer": the highest version read on another line of the SAME repository (another branch), when this line is behind it; a line
+           pinned to one version chose it, so it is never "old". */
         for (const r of rows) {
             r.newer = null;
             if (!r.version || followKind(r.follow) === 'version') continue;
@@ -296,7 +296,7 @@ export class BoxSources {
         const taken = this.#all().map((r) => r.name);
         if (given && taken.some((t) => sameName(t, given))) throw new Refusal(409, 'Name already used.');
         const label = given || sensibleName(address, ref, taken);
-        /* The same repository may be listed again for another branch or version: a duplicate is the same address AND the same « follow ». */
+        /* The same repository may be listed again for another branch or version: a duplicate is the same address AND the same "follow". */
         if (s.added.some((a) => same(a.url) && (sourceFollow(a.follow) ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
         if (same(base)) {
             if (s.removedDefault) {
@@ -314,7 +314,7 @@ export class BoxSources {
         void this.refresh();
         return this.list();
     }
-    /* A line changed (« Modifier »): its name, its branch, and the address of one that was added. The id stays, so a box keeps its program. Confirmed, noted. */
+    /* A line changed ("Modifier"): its name, its branch, and the address of one that was added. The id stays, so a box keeps its program. Confirmed, noted. */
     edit(id, { name, url, follow } = {}, { confirm = false, by = '' } = {}) {
         const s = this.#store();
         const line = this.#all().find((r) => r.id === id);
@@ -427,7 +427,7 @@ export class BoxSources {
             mkdirSync(at, { recursive: true });
             if (!existsSync(`${at}/HEAD`)) await this.#git(['init', '--bare', '-q', at], { allow: this.#allow, timeoutMs: this.#timeout });
             const fetchRef = (ref) => this.#git([`--git-dir=${at}`, '-c', 'core.hooksPath=/dev/null', 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', source.url, ref], { allow: this.#allow, timeoutMs: this.#timeout });
-            /* « beta » / « stable »: the branch of that name when the repository has one (Gambeli's beta), else the main branch. */
+            /* "beta" / "stable": the branch of that name when the repository has one (Gambeli's beta), else the main branch. */
             if (kind === 'channel') { try { await fetchRef(`refs/heads/${follow}`); } catch (error) { if (!/couldn't find remote ref/.test(String(error.stderr ?? error.message))) throw error; await fetchRef(place); } }
             else await fetchRef(place);
         } catch (error) {

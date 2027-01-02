@@ -1,0 +1,52 @@
+/* STYLE: cyan (a multifunction display). Thin frames with corner brackets, a faint grid, segmented bars, scales and
+ * monospace capitals; amber and red for what needs a look. Pure CSS; the one animation is a slow scan line. */
+:root[data-style="cyan"] {
+  --bg: #06141c; --text: #cfeffa; --accent: #5fd8ff; --calm: #3aa9c9; --important: #ffb000; --alert: #ff5a4f; --border: #3b8ea8;
+  --font: "Share Tech Mono", "Consolas", "DejaVu Sans Mono", ui-monospace, monospace;
+  --pg-bg: #04080c; --pg-ink: #cfeffa; --pg-dim: #6fb7cf; --pg-panel: #08141c;
+  --pg-head-bg: #08141c; --pg-head-ink: #e6fbff; --pg-head-dim: #6fb7cf;
+  --pg-tab-bg: #08141c; --pg-tab-ink: #7fe0ff; --pg-tab-on-bg: #12384a; --pg-tab-on-ink: #e6fbff;
+  --pg-sig-ink: #02090d; --pg-public-bg: #3a2600; --pg-public-ink: #ffd37a;
+  --pg-radius: 0; --pg-gap: .75rem;
+  /* a segmented bar for the frames: mask-image:var(--segments) on the filled part of a bar */
+  --segments: repeating-linear-gradient(90deg,#000 0 .45em,transparent .45em .6em);
+  /* buttons in the frames: a thin outlined key, square */
+  --button: color-mix(in srgb, #5fd8ff 14%, transparent); --button-text: #e6fbff; --button-radius: 0; --button-border: 1px solid #5fd8ff;
+  --pg-grid: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+:root[data-style="cyan"] body {
+  text-transform: uppercase; letter-spacing: .06em;
+  background-image: linear-gradient(var(--pg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--pg-grid) 1px, transparent 1px);
+  background-size: 2.2rem 2.2rem;
+}
+:root[data-style="cyan"] #pg-head { border: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 6%, var(--pg-head-bg)); }
+:root[data-style="cyan"] #pg-title { font-size: 1.15rem; letter-spacing: .14em; font-weight: 400; }
+/* a scale along the bottom edge of the head: ticks every .6rem, a longer one every fifth */
+:root[data-style="cyan"] .pg-deco-a {
+  display: block; position: absolute; left: .5rem; right: .5rem; bottom: .1rem; height: .25rem; opacity: .75;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 1px, transparent 1px .6rem);
+}
+:root[data-style="cyan"] .pg-deco-b {
+  display: block; position: absolute; left: .5rem; width: 30%; bottom: .1rem; height: .25rem;
+  background: color-mix(in srgb, var(--accent) 55%, transparent); border-right: 2px solid var(--pg-head-ink);
+  -webkit-mask-image: var(--segments); mask-image: var(--segments); mask-size: 1.2rem 100%;
+}
+:root[data-style="cyan"] #pg-tabs button { border: 1px solid var(--border); background: var(--pg-tab-bg); font-weight: 400; letter-spacing: .14em; }
+:root[data-style="cyan"] #pg-tabs button[data-on="true"] { border-color: var(--pg-tab-on-ink); background: var(--pg-tab-on-bg); box-shadow: inset 0 -.25rem 0 var(--accent); }
+
+/* frames: a thin line and a bracket at two corners */
+:root[data-style="cyan"] .pg-frame { position: relative; border: 1px solid var(--border); z-index: 1; background: color-mix(in srgb, var(--accent) 5%, var(--bg)); box-shadow: 0 0 .9rem color-mix(in srgb, var(--accent) 16%, transparent); }
+:root[data-style="cyan"] .pg-frame::before, :root[data-style="cyan"] .pg-frame::after {
+  content: ""; position: absolute; z-index: 2; width: .9rem; height: .9rem; border: .18rem solid var(--pg-head-ink); pointer-events: none;
+}
+:root[data-style="cyan"] .pg-frame::before { top: 0; left: 0; border-right: 0; border-bottom: 0; }
+:root[data-style="cyan"] .pg-frame::after { bottom: 0; right: 0; border-left: 0; border-top: 0; }
+:root[data-style="cyan"] .pg-frame-name { padding-left: 1.4rem; color: var(--pg-dim); text-shadow: 0 0 .6em color-mix(in srgb, var(--accent) 60%, transparent); letter-spacing: .2em; border-bottom: 1px solid var(--border); }
+
+:root[data-style="cyan"] #pg-signal { border: 1px solid var(--border); font-weight: 400; letter-spacing: .1em; }
+:root[data-style="cyan"] .pg-deco-c { display: block; flex: none; width: .7rem; height: .7rem; background: var(--pg-dim); }
+:root[data-style="cyan"] #pg-signal[data-level] .pg-deco-c { background: var(--pg-sig-ink); }
+:root[data-style="cyan"] #pg-signal[data-level="attention"], :root[data-style="cyan"] #pg-signal[data-level="urgent"] { border-color: var(--pg-sig-ink); }
+:root[data-style="cyan"] #pg-signal[data-level="urgent"] { animation: pg-urgent 1.2s steps(2) infinite; }
+:root[data-style="cyan"] #pg-sig-more { border-radius: 0; }
+:root[data-style="cyan"] #pg-public { border: 1px solid var(--important); }

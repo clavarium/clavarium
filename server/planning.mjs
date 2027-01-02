@@ -1,9 +1,9 @@
-/* THE MEAL PLANNING (#715, phase 2): « on dîne à 20 h ». A conversation's AI (or the person) gives the hour of the meal and
+/* THE MEAL PLANNING (#715, phase 2): "on dine a 20 h". A conversation's AI (or the person) gives the hour of the meal and
  * the steps with their length (prepare 10 min, sauce 20, oven 30, pasta 12); this works out BACKWARDS when each step must
  * start so that all end together at the hour (`backward`: oven and pasta side by side), or chains them one after the other
  * ending at the hour (`series`, in the order given). Each step then STARTS BY ITSELF at its hour: a phase 1 timer is made,
  * named for it and labelled with its id (`step`), which rings on the voice box as any timer; the thread and the box say
- * « Maintenant : les pâtes ».
+ * "Maintenant : les pates".
  *
  *   - One planning per conversation, kept in the timers' book (timers.json): the same file, the same restart. The hours
  *     are ABSOLUTE; a server that was down starts, at its first tick, what is due and gives it only what is left of its length.
@@ -35,18 +35,18 @@ function wallToMs(y, mo, d, h, mi, zone) {
     for (let i = 0; i < 2; i++) { const p = partsIn(guess, zone); guess += wanted - Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s); }
     return guess;
 }
-/* « 20 h », « 19 h 48 », « 8 pm », « 7:48 pm ». */
+/* "20 h", "19 h 48", "8 pm", "7:48 pm". */
 export function hourWords(ms, lang, zone = '') {
     const { h, mi } = partsIn(ms, zone);
     if (langOf(lang) === 'fr') return mi ? `${h} h ${String(mi).padStart(2, '0')}` : `${h} h`;
     const h12 = h % 12 || 12;
     return `${h12}${mi ? `:${String(mi).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`;
 }
-/* « 20:05 » for a page's title. */
+/* "20:05" for a page's title. */
 export const hourClock = (ms, zone = '') => { const { h, mi } = partsIn(ms, zone); return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`; };
 
-/* What a person or an AI writes for an hour: « 20:00 », « 20h », « 20 h 30 », « 8pm », « 8:30 pm », or a date and time
-   (« 2026-12-21T20:00 », in the zone of the place unless it carries its own offset). A bare hour already gone is tomorrow's. */
+/* What a person or an AI writes for an hour: "20:00", "20h", "20 h 30", "8pm", "8:30 pm", or a date and time
+   ("2026-12-21T20:00", in the zone of the place unless it carries its own offset). A bare hour already gone is tomorrow's. */
 export function parseTarget(text, now, zone = '') {
     const s = String(text ?? '').trim();
     if (!s) throw new Refusal(400, 'target_time: the hour of the meal, like "20:00" (or give minutes_from_now).');
@@ -128,7 +128,7 @@ export class Planning {
 
     /* `timers`: the book (its clock, its tick and its file are used). `say(conversation, text)`: one calm line in the thread.
        `announce(conversation, { text, line })`: said aloud on the conversation's voice boxes (once; the thread has the line).
-       `zone`: the time zone of the place, for « 20:00 » (the server's by default). */
+       `zone`: the time zone of the place, for "20:00" (the server's by default). */
     constructor(timers, { say = () => {}, announce = async () => {}, zone = '' } = {}) {
         this.#timers = timers; this.#say = say; this.#announce = announce; this.#zone = zone;
         timers.use(this);

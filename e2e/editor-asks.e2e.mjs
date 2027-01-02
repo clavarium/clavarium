@@ -1,6 +1,6 @@
-/* REQUESTS TO THE AI (04-12, batch 5 of the approved mockups): words chosen in a block show a bubble; « ✨ » sends what
+/* REQUESTS TO THE AI (04-12, batch 5 of the approved mockups): words chosen in a block show a bubble; "✨" sends what
    the AI should do there: kept beside the file (never in it), written in the conversation's chat, shown under the
-   block, marked done then opened again. « 📌 » on words: a note quoting them. */
+   block, marked done then opened again. "📌" on words: a note quoting them. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
