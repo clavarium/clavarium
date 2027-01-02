@@ -3629,7 +3629,7 @@
     }
     $('folders-check').addEventListener('click', async () => {
         const b = $('folders-check'); const list = $('folders-lines');
-        b.disabled = true; b.textContent = uiSaid('set-peek', 'Looking…');
+        b.disabled = true; b.textContent = uiSaid('set-looking', 'Looking…');
         try {
             const r = await post(`${API}/conversations/${encodeURIComponent(current)}/folders/check`, {});
             list.replaceChildren();
@@ -14828,7 +14828,7 @@
         const show = Boolean(looking) && !lookingOff && Boolean(composer);
         if (!show) { chip?.remove(); return; }
         if (!chip) {
-            chip = el('div', 'looking-chip'); chip.id = 'looking-chip';
+            chip = el('div', 'looking-bar'); chip.id = 'looking-chip';
             const text = el('span', 'looking-text'); const drop = el('button', 'looking-drop', '×'); drop.type = 'button';
             const word = uiSaid('set-atfile-drop', 'Do not mention it');
             drop.title = word; drop.setAttribute('aria-label', word);
