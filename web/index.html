@@ -879,6 +879,13 @@
         <div id="folder-where" class="parley-seg parley-seg-wrap kit-seg" role="group" aria-labelledby="folder-where-label">
           <button type="button" data-where="local" aria-pressed="true" data-said="fd-local">This machine</button>
           <button type="button" data-where="nextcloud" aria-pressed="false" data-said="fd-nc">Nextcloud / WebDAV</button>
+          <button type="button" data-where="microsoft" aria-pressed="false">Microsoft</button>
+          <button type="button" data-where="google" aria-pressed="false">Google</button>
+        </div>
+        <!-- Microsoft or Google: the accounts already signed in with Files, then their drives (the connection form's own step). -->
+        <div id="folder-online" hidden>
+          <p id="folder-online-said" class="hint" role="status"></p>
+          <div id="folder-online-list" class="folder-accounts"></div>
         </div>
         <form id="folder-nc" autocomplete="off" hidden>
           <label for="folder-nc-name" data-said="set-name">Name</label>

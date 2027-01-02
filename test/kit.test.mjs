@@ -1155,3 +1155,22 @@ test('one confirmation in the page: no question drawn by hand; each asked by the
     /* A file met twice: the way out first, the choice the page proposes last, on both pages. */
     assert.match(index, /id="files-ask-skip"[^]*?id="files-ask-replace"[^]*?id="files-ask-keep" class="primary"/);
 });
+
+test('an online folder: its propose level says the OK in the badge, the pick and the hover; its read level does not', async () => {
+    const badge = KIT.RightsBadge({ key: 'online', level: 'propose' });
+    assert.equal(badge.textContent, 'Write with your OK');
+    assert.match(badge.title, /OK/);
+    const pick = KIT.RightsPicker({ key: 'online', value: 'watch' });
+    assert.deepEqual(pick.children.map((b) => b.textContent), ['None', 'Read', 'Write with your OK']);
+    assert.doesNotMatch(KIT.RightsBadge({ key: 'online', level: 'propose' }).textContent + pick.children[2].title, /Read and write/);
+    assert.equal(KIT.RightsBadge({ key: 'online', level: 'watch' }).textContent, 'Reads');
+    /* A folder of this machine writes at once: its word is still Read and write. */
+    assert.equal(KIT.RightsBadge({ key: 'folder', value: 'rw' }).textContent.includes('OK'), false);
+    const { SETTINGS_WORDS_FR } = await import('../server/settingswords.mjs');
+    KIT.setWords((key, fallback) => SETTINGS_WORDS_FR[key] ?? fallback);
+    try {
+        assert.match(KIT.RightsBadge({ key: 'online', level: 'propose' }).textContent, /accord/);
+        assert.match(KIT.RightsBadge({ key: 'online', level: 'propose' }).title, /accord/);
+        assert.match(KIT.RightsPicker({ key: 'online', value: 'watch' }).children[2].textContent, /accord/);
+    } finally { KIT.setWords((key, fallback) => fallback); }
+});
