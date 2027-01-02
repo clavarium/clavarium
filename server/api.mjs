@@ -38,7 +38,7 @@
  *   POST /api/conversations/<name>/resume        {on}: its tool takes up its last session when it starts (true), or starts fresh
  *   POST /api/conversations/<name>/fresh-start   {weekly: bool} suggested to its AI once a week, or {now: true}: its tool in a new session
  *   POST /api/conversations/<name>/terminal/repair   its terminal does not come though its machine runs: repaired
- *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?}: written in its chat; files from .../talk/file; via 'voice': dictated
+ *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?, looking?: {tab, path, page?} the file open on the screen: told to the AI (its `about`) only if that folder is given to it}: written in its chat; files from .../talk/file; via 'voice': dictated
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
@@ -240,6 +240,7 @@ import { listFolder, openFile } from './filesview.mjs';
 import { folderTitle } from './accounts.mjs';
 import { readContacts, readContact } from './contactview.mjs';
 import { WORK_TAB } from './resources.mjs';
+import { lookingAbout } from './looking.mjs';
 import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
 import { pageVerdict, heardAgain } from './wakecheck.mjs';
 import { aloudParts, speakLimiter } from './aloud.mjs';
@@ -1497,7 +1498,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
             /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, topic: body.topic, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about ?? lookingAbout(body.looking, { conversation, resources, workKept: conversations.list().find((x) => x.name === conversation)?.work === 'kept' }), topic: body.topic, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {
