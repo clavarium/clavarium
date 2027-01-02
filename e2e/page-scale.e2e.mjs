@@ -59,8 +59,10 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         await s.page.goto(pg.url);
         await b.send(conv, { page: pg.id, html: small, mode: 'fit' });
         await s.until('drawn', async () => (await inside(s).evaluate(() => document.querySelector('#s .c-value') !== null).catch(() => false)));
-        const px = () => inside(s).evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-        const fit = () => inside(s).evaluate(() => { const de = document.documentElement; return { over: de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1, zoom: de.style.zoom }; });
+        /* The frame is replaced when the scale changes: a read that lands on the old one ("Frame was detached") is made again. */
+        const again = async (read) => { for (let i = 0; ; i++) { try { return await read(); } catch (e) { if (i >= 20 || !/detached|destroyed|closed/i.test(String(e))) throw e; await wait(100); } } };
+        const px = () => again(() => inside(s).evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)));
+        const fit = () => again(() => inside(s).evaluate(() => { const de = document.documentElement; return { over: de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1, zoom: de.style.zoom }; }));
         const g0 = await geometry(s.page); const f0 = await px();
         await menu(s.page);
         assert.equal(await scaleText(s.page), '100 %');
