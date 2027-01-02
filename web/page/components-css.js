@@ -25,6 +25,21 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-text[data-role="subtitle"] { font-size: max(24px, 1.2em); font-weight: 600; }
 .c-text[data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); }
 .c-text[data-role="big"] { font-size: max(40px, min(3em, 17cqi)); font-weight: 700; color: var(--accent); line-height: 1.05; }
+/* markdown text: normal case, calm weight, in every style (a style's capitals and centring stop at its door) */
+.c-text[data-md] { font-size: max(var(--fmin), 1em); font-weight: 400; line-height: 1.45; color: var(--text); text-align: left !important; text-transform: none !important; letter-spacing: normal !important; }
+.c-text[data-md][data-role="subtitle"] { font-size: max(24px, 1.2em); } .c-text[data-md][data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); }
+.c-text[data-md] > :first-child { margin-top: 0; } .c-text[data-md] > :last-child { margin-bottom: 0; }
+.c-text[data-md] p, .c-text[data-md] ul, .c-text[data-md] ol, .c-text[data-md] blockquote, .c-text[data-md] pre { margin: 0 0 .6em; }
+.c-text[data-md] h3, .c-text[data-md] h4, .c-text[data-md] h5 { margin: .8em 0 .3em; line-height: 1.2; font-weight: 700; }
+.c-text[data-md] .md-h1 { font-size: max(30px, 1.7em); color: var(--accent); } .c-text[data-md] .md-h2 { font-size: max(24px, 1.3em); } .c-text[data-md] .md-h3 { font-size: max(var(--fmin), 1.05em); }
+.c-text[data-md] ul, .c-text[data-md] ol { padding-left: 2em; } .c-text[data-md] li { margin: .2em 0; } .c-text[data-md] li > ul, .c-text[data-md] li > ol { margin: .2em 0 0; }
+.c-text[data-md] strong { font-weight: 700; } .c-text[data-md] em { font-style: italic; }
+.c-text[data-md] blockquote { margin: .8em 0;  padding: .1em .8em; border-left: .2em solid var(--accent); color: var(--dim); }
+.c-text[data-md] blockquote blockquote { margin-bottom: 0; }
+.c-text[data-md] code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: max(var(--fmin), .9em); padding: .05em .3em; border-radius: calc(var(--radius, 6px) / 2); background: color-mix(in srgb, var(--text) 10%, var(--bg)); overflow-wrap: anywhere; }
+.c-text[data-md] pre { padding: .5em .7em; border-radius: calc(var(--radius, 6px) / 2); background: color-mix(in srgb, var(--text) 10%, var(--bg)); white-space: pre-wrap; overflow-wrap: anywhere; } .c-text[data-md] pre code { padding: 0; background: none; }
+.c-text[data-md] hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
+.c-text[data-md] .md-url { color: var(--dim); overflow-wrap: anywhere; }
 
 /* stat and time: label, big value, unit, trend */
 .c-stat, .c-time, .c-meter, .c-gauge, .c-spark, .c-chart, .c-bars { container-type: inline-size; }
@@ -136,7 +151,7 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-tabbar { display: flex; flex-wrap: wrap; gap: .4em; margin-bottom: .6em; }
 `;
 
-/* What a style adds on top of the base. The plain style adds nothing. */
+/* What a style adds on top of the base. */
 export const STYLE_CSS = Object.freeze({
     lcars: String.raw`.c { --c-cap: butt; --c-stroke: 7; --c-track-w: 7; --c-upper: uppercase; --c-track: #6a5580; --dim: #cc99cc; --c1: #cc99cc; --c2: #9999ff; --el: var(--accent); }
 .c-gap { display: inline; }
@@ -165,6 +180,24 @@ export const STYLE_CSS = Object.freeze({
 .c-dial { width: min(100%, 7em); } .c-chart .c-svg { height: max(5em, 100px); } .c-cols { height: max(6em, 120px); } .c-row { min-height: max(40px, 2em); } }
 .c-col[data-top]::before { content: "\25B2"; text-align: center; color: var(--accent); font-size: var(--fmin); line-height: 1.2; }
 .c-bf { border-radius: 0; background: var(--c1); } .c-col[data-top] .c-bf { background: var(--accent); border-top: .3em solid var(--text); }`,
+    sober: String.raw`.c{--c-track:color-mix(in srgb,var(--text) 52%,var(--cd));--dim:color-mix(in srgb,var(--text) 72%,var(--bg));--cd:color-mix(in srgb,var(--text) 4%,var(--bg));
+  --ac:color-mix(in srgb,var(--accent) 80%,var(--text));--lv:var(--ac);--ok:color-mix(in srgb,var(--calm) 75%,var(--text));--wn:color-mix(in srgb,var(--important) 70%,var(--text));--al:color-mix(in srgb,var(--alert) 62%,var(--text));}
+[data-lv="ok"],.c-banner{--lv:var(--ok);} [data-lv="warn"],.c-banner[data-level="attention"]{--lv:var(--wn);} [data-lv="alert"],.c-banner[data-level="urgent"]{--lv:var(--al);}
+.c-stat,.c-time,.c-gauge,.c-meter,.c-spark,.c-chart,.c-bars,.c-rows,.c-led,.c-group > .c-group[data-cols],.c-group[data-dir="col"]:has(> .c-text[data-role="subtitle"]){background:var(--cd);border:1px solid color-mix(in srgb,var(--text) 16%,var(--bg));border-radius:14px;padding:.3em 1em;margin-bottom:.2em;} .c-group > .c{margin:0;} .c-group > :is(.c-stat,.c-time,.c-gauge,.c-meter,.c-spark,.c-chart,.c-bars,.c-rows,.c-group[data-cols]),.c-group[data-dir="col"]:has(> .c-text[data-role="subtitle"]){padding-block:.7em;}
+.c-stat,.c-time,.c-gauge,.c-meter,.c-spark,.c-chart,.c-bars,.c-rows{display:flex;flex-direction:column;justify-content:center;text-align:center;}
+.c-rows{text-align:left;padding-block:0;} .c-stat,.c-time{padding-block:.4em;} .c-chart,.c-bars{padding-block:.45em;} .c-led{border-radius:999px;padding:.4em 1em;} .c-head{justify-content:center;}
+.c-line{justify-content:center;} .c-row{border-bottom-color:color-mix(in srgb,var(--text) 14%,var(--cd));} .c-rows{border-top-color:transparent;} .c-row:last-child{border-bottom:0;}
+.c-flag{font-size:max(var(--fmin),.55em);} .c-grid{stroke:color-mix(in srgb,var(--text) 18%,var(--cd));}
+.c-group{display:flex;flex-wrap:wrap;justify-content:center;gap:.6rem;} .c-group > *{flex:1 1 max(9em,calc((100% - (var(--cols) - 1) * .6rem) / var(--cols)));}
+.c-group[data-dir="col"]{flex-direction:column;flex-wrap:nowrap;} .c-group[data-dir="col"] > *{flex:1 1 auto;} .c-group[data-dir="col"] > .c-banner,.c-group[data-dir="col"] > .c-text{flex:none;}
+.c-group[data-dir="col"] > .c-text{text-align:center;} .c-group > .c{align-self:stretch;} .c-group > .c-button{align-self:center;flex:1 1 5em;min-height:max(56px,2.8em);} .c-group > .c-group{align-content:center;justify-content:center;} .c-group > .c-group .c-button{min-height:max(72px,3.6em);} .c-group > .c-group .c-bar{height:max(2em,32px);} .c-group > .c-group .c-banner{font-size:max(var(--fmin),1em);padding:.7em 1em;}
+.c-chart .c-body{flex:1;} .c-group > .c-chart .c-svg{height:100%;min-height:max(7em,140px);} .c-group > .c-bars .c-cols{flex:1;height:auto;min-height:max(8em,160px);}
+.c-col[data-top]::before{content:"\25B2";text-align:center;color:var(--accent);font-size:calc(var(--fmin) * 1.4);line-height:1.2;}
+.c-banner{color:var(--text);border:1px solid var(--lv);border-left-width:.45em;background:color-mix(in srgb,var(--lv) 14%,var(--bg));} .c-banner .c-ico{fill:var(--lv);stroke:var(--lv);}
+.c-button[data-kind="danger"]{background:var(--al);border-color:var(--al);} .c-button[data-kind="quiet"],.c-tab[aria-selected="false"]{color:var(--ac);} .c-text[data-role="note"]{text-align:center;} .c-tab[aria-selected="true"]::before{content:"\25B8";margin-right:.3em;}
+.c-meter{justify-content:space-evenly;}.c-meter .c-bar{height:max(1.5em,30px);} .c-group[data-dir="col"] > .c-group[data-cols]{flex:1;align-content:stretch;background:none;border:0;padding:0;} .c-group > .c-group .c-button{align-self:stretch;}
+@media (max-width:600px){.c{margin-bottom:.35em;} .c-group > .c-bars,.c-group > .c-rows,.c-group > .c-chart,.c-group > .c-time{min-width:100%;} .c-group{gap:.4em;} .c-group:not([data-dir="col"]) > *:not(.c-button){flex-basis:calc(50% - .3em);}
+.c-stat,.c-time,.c-gauge,.c-meter,.c-spark,.c-chart,.c-bars,.c-rows{padding:.7em .8em;} .c-dial{width:min(100%,8em);} .c-chart .c-svg{height:max(5em,100px);} .c-cols{height:max(6em,120px);}}`,
     cyan: String.raw`.c { --c-cap: butt; --c-stroke: 6; --c-track-w: 6; --c-upper: uppercase; --c-track: #4f6f7d; --dim: color-mix(in srgb, var(--text) 78%, var(--bg)); --ln: var(--text); }
 .c-gap, .c-ticks { display: inline; } .c-ticks { stroke: var(--border); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }

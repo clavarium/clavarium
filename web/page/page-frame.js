@@ -46,7 +46,7 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
             if (msg.kind === 'scroll') { scrolls.set(id, msg.top); return; }
             if (msg.kind === 'layout') { const t = Date.now(); if (t - (entry.layoutAt ?? 0) >= 1000) { entry.layoutAt = t; onLayout(id, msg.layout); } return; }
             /* A picture is taken only while a look is waiting, once. */
-            if (msg.kind === 'shot') { if (entry.looking) { clearTimeout(entry.looking); entry.looking = 0; onShot(id, msg); } return; }
+            if (msg.kind === 'shot' || msg.kind === 'state') { if (entry.looking) { clearTimeout(entry.looking); entry.looking = 0; onShot(id, msg); } return; }
             if (msg.kind === 'press') {
                 const pr = pressRate(entry.pressed, Date.now());
                 entry.pressed = pr.history;
@@ -68,20 +68,56 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
     }
 
     /* The AI asked for a picture of frame `id`: the frame draws itself (page-look.js) and answers once, or onShot gets an error after 8 s. */
-    function look(id) {
+    function look(id, what = 'shot') {
         const entry = live.get(id);
         if (!entry?.iframe.contentWindow || entry.looking) { onShot(id, { kind: 'shot', error: entry ? 'a look is already waiting' : 'the frame is not shown' }); return; }
         entry.looking = setTimeout(() => { entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame did not draw in time' }); }, 8000);
-        try { entry.iframe.contentWindow.postMessage({ look: 'shot' }, '*'); } catch { clearTimeout(entry.looking); entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame is not shown' }); }
+        try { entry.iframe.contentWindow.postMessage({ look: what === 'state' ? 'state' : 'shot' }, '*'); } catch { clearTimeout(entry.looking); entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame is not shown' }); }
     }
 
     function unmount(id, forget = false) {
         if (forget) scrolls.delete(id);
         const entry = live.get(id);
         if (!entry) return;
+        dropPending(entry);
         entry.iframe.removeAttribute('srcdoc');
         entry.iframe.remove();
         live.delete(id);
+    }
+
+    /* DOUBLE BUFFER. A frame that is replaced keeps its old iframe, whole and opaque, until the new one has loaded AND drawn (load,
+       then two animation frames); then the new one goes on top (instantly, or with a very short crossing when the structure
+       changed: it rises from 0 to 1 above the old one, which never dims) and the old one is removed. Never a bare background. */
+    const skeleton = (h) => h.replace(/>[^<]*</g, '><').replace(/\s+/g, ' ').replace(/<([a-z0-9-]+)[^>]*>/gi, '<$1>');
+    const reduced = () => { try { return win.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+    const newIframe = (label) => {
+        const iframe = doc.createElement('iframe');
+        iframe.setAttribute('sandbox', FRAME_SANDBOX);
+        iframe.setAttribute('referrerpolicy', 'no-referrer');
+        iframe.setAttribute('allow', '');
+        iframe.setAttribute('title', label || 'Frame');
+        iframe.className = 'pg-iframe';
+        return iframe;
+    };
+    const dropPending = (entry) => {
+        if (!entry.next) return;
+        entry.next.removeAttribute('srcdoc');
+        entry.next.remove();
+        entry.next = null;
+    };
+    function swapIn(id, entry, next, soft) {
+        if (entry.next !== next) return; // overtaken by a newer html
+        const old = entry.iframe;
+        entry.next = null;
+        entry.iframe = next;
+        const done = () => { old.removeAttribute('srcdoc'); old.remove(); };
+        if (!soft || reduced()) { next.style.opacity = ''; done(); return; }
+        next.style.opacity = '';
+        next.classList.add('pg-in');
+        let over = false;
+        const end = () => { if (over) return; over = true; next.classList.remove('pg-in'); done(); };
+        next.addEventListener('animationend', end, { once: true });
+        setTimeout(end, 400);
     }
 
     /* Show `html` in `container` (the frame's body), or freeze the frame when `html` is null. */
@@ -92,26 +128,32 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
         let entry = live.get(id);
         if (entry && entry.iframe.parentNode !== container) { unmount(id); entry = undefined; }
         if (!entry) {
-            const iframe = doc.createElement('iframe');
-            iframe.setAttribute('sandbox', FRAME_SANDBOX);
-            iframe.setAttribute('referrerpolicy', 'no-referrer');
-            iframe.setAttribute('allow', '');
-            iframe.setAttribute('title', label || 'Frame');
-            iframe.className = 'pg-iframe';
-            /* a new document comes in softly: the class is put back each time it has loaded (page.css, pg-swap) */
-            iframe.addEventListener('load', () => { iframe.classList.remove('pg-in'); void iframe.offsetWidth; iframe.classList.add('pg-in'); });
-            entry = { iframe, key: null, html: undefined, sent: [], pressed: [] };
+            const iframe = newIframe(label);
+            entry = { iframe, next: null, key: null, html: undefined, sent: [], pressed: [] };
             live.set(id, entry);
             container.append(iframe);
         }
-        if (entry.key !== key) {
-            const replaced = entry.html !== undefined && entry.html !== html;
-            entry.key = key;
-            entry.html = html;
-            mark(frameHash(html));
-            entry.iframe.srcdoc = buildSrcdoc(html, theme, { mode: how, scroll: scrolls.get(id) });
-            if (replaced) onReplace(id);
+        if (entry.key === key) return; // the same, nothing at all
+        const replaced = entry.html !== undefined && entry.html !== html;
+        const soft = replaced && skeleton(entry.html) !== skeleton(html);
+        const fresh = entry.html === undefined;
+        entry.key = key;
+        entry.html = html;
+        mark(frameHash(html));
+        const srcdoc = buildSrcdoc(html, theme, { mode: how, scroll: scrolls.get(id) });
+        if (fresh) entry.iframe.srcdoc = srcdoc;
+        else {
+            dropPending(entry);
+            const next = newIframe(label);
+            next.setAttribute('data-next', '');
+            next.style.opacity = '0';
+            next.style.pointerEvents = 'none';
+            entry.next = next;
+            next.addEventListener('load', () => win.requestAnimationFrame(() => win.requestAnimationFrame(() => { next.style.pointerEvents = ''; next.removeAttribute('data-next'); swapIn(id, entry, next, soft); })), { once: true });
+            next.srcdoc = srcdoc;
+            container.append(next);
         }
+        if (replaced) onReplace(id);
     }
 
     /* Drop every frame not in `keep` (a Set of ids): the frames of conversations that are gone. */

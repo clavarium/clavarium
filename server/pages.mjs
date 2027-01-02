@@ -19,7 +19,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { JsonFile } from './store.mjs';
 import { Refusal } from './conversations.mjs';
 import { newCode } from './boxes.mjs';
-import { Looks } from './pagelook.mjs';
+import { Looks, STATE_NOTE } from './pagelook.mjs';
 import { TEMPLATES, STYLE_IDS, ACCESS_IDS, LIMITS, TOUCH_LIMITS, kitOf, resolveTemplate, checkSend, checkSignal, checkTouch, checkView, checkLayout, describeTemplate, plain, VIEW_LIMITS, LOOK_LIMITS } from './pagetemplates.mjs';
 
 /* The name shown for the function: ONE place, provisional; the screen reads it in each state message. */
@@ -58,7 +58,7 @@ export class Pages {
     /* The sizes the screens say (touch view): memory only, one entry per session and frame, replaced in place, gone with the session. */
     #views = new Map(); #viewTimes = new Map();
     /* What the AI sees of its frame: layouts and pictures (pagelook.mjs); a look waits for the screen's picture; one look per conversation in 20 s. */
-    #looks; #pending = new Map(); #lastLook = new Map(); #hourLooks = new Map(); #lookSeq = 0;
+    #looks; #pending = new Map(); #lastLook = new Map(); #hourLooks = new Map(); #lookSeq = 0; #lastState = new Map(); #hourStates = new Map();
     /* @param file       the JSON file (atomic writes, store.mjs); '' keeps it in memory
        @param now        the clock, in ms
        @param exists     (conversation) -> whether it still exists
@@ -576,6 +576,10 @@ export class Pages {
     /* THE PICTURE. The AI asks (page_look); one signed-in screen that may read the frame is asked, the newest to have spoken first; it
        answers by POST (shot) within 10 s. { status: shown|limited|refused, reason, ... }; `image` is the picture itself, for the tool only. */
     async look(conversation, input = {}) {
+        const odd = Object.keys(input ?? {}).find((k) => !['page', 'last', 'full'].includes(k));
+        if (odd) return answer('refused', `unknown field: ${odd.slice(0, 20)}`);
+        if (input?.full !== undefined && typeof input.full !== 'boolean') return answer('refused', 'full must be true or false, not text');
+        if (input?.full === true && input?.last === true) return answer('refused', 'last gives the picture kept as it was drawn: it cannot be full');
         const { p } = this.#mine(conversation, input?.page);
         const f = p?.frames.find((x) => x.conversation === conversation);
         if (!f) return answer('refused', 'this conversation is not on that page');
@@ -587,23 +591,55 @@ export class Pages {
         if (input?.last === true) { const s = this.#looks.lastShot(p.id, f.id); if (s) hour.push(t); return s ? done(s) : answer('refused', 'no picture kept (they are forgotten after 10 minutes)'); }
         if (p.access !== 'account') return answer('refused', 'a picture needs a page for signed-in people');
         if (t - (this.#lastLook.get(conversation) ?? -Infinity) < LOOK_LIMITS.lookEveryMs) return answer('limited', 'one look every 20 seconds');
+        return this.#askScreen(p, f, input?.full === true ? { full: true } : {}, 'shot', hour, t, () => this.#lastLook.set(conversation, t));
+    }
+    /* One signed-in screen that may read the frame is asked, the newest to have spoken first; `hour` and `stamp` (the asker's times) are pushed
+       to only once a screen has been asked. The answer comes by shot(). */
+    #askScreen(p, f, extra, kind, hour, t, stamp) {
         const newest = (h) => this.#views.get(`${p.id}/${h}/${f.id}`)?.at ?? 0;
         const asked = [...(this.#subs.get(p.id) ?? [])].filter(([, s]) => this.#record(s)?.who && this.#readable(p, s).some((x) => x === f)).sort((a, b) => newest(sha(b[1])) - newest(sha(a[1])))[0];
         if (!asked) return answer('refused', 'no screen is connected (a signed-in one)');
-        this.#lastLook.set(conversation, t); hour.push(t);
+        stamp(); hour.push(t);
         const id = `l${++this.#lookSeq}`, gen = this.#looks.gen(p.id, f.id);
         return new Promise((resolve) => {
             const timer = setTimeout(() => { this.#pending.delete(id); resolve(answer('refused', 'the screen did not answer in 10 s')); }, LOOK_LIMITS.waitMs);
             timer.unref?.();
-            this.#pending.set(id, { page: p.id, hash: sha(asked[1]), tab: f.id, gen, end: (r) => { clearTimeout(timer); this.#pending.delete(id); resolve(r); } });
-            try { asked[0]({ t: 'look', id, tab: f.id }); } catch { this.#pending.get(id)?.end(answer('refused', 'no screen is connected (a signed-in one)')); }
+            this.#pending.set(id, { page: p.id, hash: sha(asked[1]), tab: f.id, gen, kind, end: (r) => { clearTimeout(timer); this.#pending.delete(id); resolve(r); } });
+            try { asked[0]({ t: 'look', id, tab: f.id, ...extra }); } catch { this.#pending.get(id)?.end(answer('refused', 'no screen is connected (a signed-in one)')); }
         });
+    }
+    /* THE STATE. The AI asks (page_state) what its frame shows now: texts and values, as data. Same road as a look (a signed-in screen is
+       asked, and answers by POST shot), its own limits: one in 5 seconds, 120 an hour. Only the asker's own frame is ever read. */
+    async readState(conversation, input = {}) {
+        const odd = Object.keys(input ?? {}).find((k) => !['page', 'last'].includes(k));
+        if (odd) return answer('refused', `unknown field: ${odd.slice(0, 20)}`);
+        if (input?.last !== undefined && typeof input.last !== 'boolean') return answer('refused', 'last must be true or false, not text');
+        const { p } = this.#mine(conversation, input?.page);
+        const f = p?.frames.find((x) => x.conversation === conversation);
+        if (!f) return answer('refused', 'this conversation is not on that page');
+        const t = this.#now();
+        const hour = (this.#hourStates.get(conversation) ?? []).filter((x) => t - x < 3600_000);
+        this.#hourStates.set(conversation, hour);
+        const done = (s) => ({ status: 'shown', reason: 'ok', ...s, note: STATE_NOTE });
+        if (hour.length >= LOOK_LIMITS.statePerHour) return answer('limited', `${LOOK_LIMITS.statePerHour} states an hour`);
+        if (input?.last === true) { const s = this.#looks.lastState(p.id, f.id); if (s) hour.push(t); return s ? done(s) : answer('refused', 'no state kept (they are forgotten after 10 minutes)'); }
+        if (p.access !== 'account') return answer('refused', 'a state needs a page for signed-in people');
+        if (t - (this.#lastState.get(conversation) ?? -Infinity) < LOOK_LIMITS.stateEveryMs) return answer('limited', 'one state every 5 seconds');
+        return this.#askScreen(p, f, { state: true }, 'state', hour, t, () => this.#lastState.set(conversation, t));
     }
     /* What the asked screen sent back: only the session and the frame the look was made for are heard, once. */
     shot(id, session, body) {
         const ask = this.#pending.get(String(body?.look));
         if (!ask || ask.page !== String(id) || ask.hash !== sha(String(session ?? '')) || ask.tab !== body.tab || !this.#record(session)?.who) return answer('refused', 'no look is waiting');
         if (ask.gen !== this.#looks.gen(ask.page, ask.tab)) { ask.end(answer('refused', 'the frame changed while it was drawn')); return answer('refused', 'the frame changed'); }
+        if (ask.kind === 'state') {
+            const st = this.#looks.checkState(body);
+            if (!st.ok) { ask.end(answer('refused', st.reason)); return answer('refused', st.reason); }
+            this.#looks.putState(ask.page, ask.hash, ask.tab, st.state);
+            ask.end({ status: 'shown', reason: 'ok', ...st.state, age_s: 0, note: STATE_NOTE });
+            return answer('shown', 'ok');
+        }
+        if (body?.state !== undefined) { ask.end(answer('refused', 'a picture was asked for')); return answer('refused', 'a picture was asked for'); }
         const r = this.#looks.checkShot(body);
         if (!r.ok) { ask.end(answer('refused', r.reason)); return answer('refused', r.reason); }
         this.#looks.putShot(ask.page, ask.hash, ask.tab, r.shot);
@@ -724,6 +760,8 @@ export class Pages {
         this.#looks.sweep((pid) => this.#at(pid) !== undefined);
         for (const [k, l] of this.#hourLooks) if (!l.some((x) => t - x < 3600_000)) this.#hourLooks.delete(k);
         for (const [k, t0] of this.#lastLook) if (t - t0 >= LOOK_LIMITS.lookEveryMs) this.#lastLook.delete(k);
+        for (const [k, l] of this.#hourStates) if (!l.some((x) => t - x < 3600_000)) this.#hourStates.delete(k);
+        for (const [k, t0] of this.#lastState) if (t - t0 >= LOOK_LIMITS.stateEveryMs) this.#lastState.delete(k);
         for (const [k, at] of this.#lastWake) if (t - at >= TOUCH_LIMITS.wakeEveryMs) this.#lastWake.delete(k);
         for (const [a, list] of this.#wrong) { const k = list.filter((x) => t - x < WRONG_WINDOW_MS); if (k.length) this.#wrong.set(a, k); else this.#wrong.delete(a); }
         this.sweep();

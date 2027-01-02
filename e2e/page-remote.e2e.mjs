@@ -16,7 +16,7 @@ import { pagesConnector } from '../server/pagetools.mjs';
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const SIZES = [['wall', { width: 2560, height: 720 }], ['tablet', { width: 1100, height: 800 }], ['phone', { width: 390, height: 844 }]];
 const doc = (title, body) => `<style>body{margin:0;padding:12px 18px;background:var(--bg);color:var(--text);font-family:var(--font)}h1{margin:0 0 8px;font-size:28px;color:var(--accent)}p{margin:4px 0;font-size:20px}.big{font-size:64px;font-weight:700;color:var(--accent)}.b{display:inline-block;margin:3px 6px 3px 0;padding:6px 12px;border:2px solid var(--border,var(--accent));border-radius:10px}</style><h1>${title}</h1>${body}`;
-const inFrame = (page, id) => page.frameLocator(`.pg-frame[data-id="${id}"] iframe`);
+const inFrame = (page, id) => page.frameLocator(`.pg-frame[data-id="${id}"] iframe:not([data-next])`);
 
 test('interactive display: scenarios on the real server', { skip: SKIP }, async (t) => {
     const b = await pageBench(t);
