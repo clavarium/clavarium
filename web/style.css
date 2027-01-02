@@ -4546,3 +4546,8 @@ html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); 
 .pages-code { margin: .4rem 0; font: 700 clamp(2rem, 9vw, 3.4rem)/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .2em; user-select: all; }
 .pages-got { min-height: 56px; min-width: 12rem; font-size: 1.1rem; }
 .pages-once .action-row { justify-content: center; }
+
+/* The file open, told to the AI with the next message (app.js paintLooking): a small chip above the chat's box. */
+.looking-chip { display: flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; min-height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--ink2); font-size: .8125rem; }
+.looking-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.looking-drop { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 1.125rem; line-height: 1; cursor: pointer; }
